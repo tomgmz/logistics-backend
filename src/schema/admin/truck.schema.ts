@@ -9,10 +9,11 @@ const km       = z.number().int('Whole kilometres only').min(0).max(5_000_000)
 const day      = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date')
 const photoUrl = z.string().url()
 
-// Routine service schedule — every N km or N months, whichever comes first.
+// Routine service schedule — every N km (per vehicle) or every
+// SERVICE_INTERVAL_MONTHS (fixed, lib/service-schedule), whichever comes first.
+// An older web build that still sends service_interval_months has it stripped.
 const schedule = {
   service_interval_km:      z.number().int().min(100, 'At least 100 km').max(200_000),
-  service_interval_months:  z.number().int().min(1).max(60),
   last_service_at:          day,
   last_service_odometer_km: km,
 }
@@ -40,7 +41,6 @@ export const createTruckSchema = z.object({
 
 export const updateTruckSchema = z.object({
   service_interval_km:      schedule.service_interval_km.optional(),
-  service_interval_months:  schedule.service_interval_months.optional(),
   // Baseline + first reading: only for a vehicle that predates the schedule;
   // the service enforces that.
   last_service_at:          day.optional(),

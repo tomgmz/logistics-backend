@@ -39,7 +39,6 @@ export interface Truck {
 /** The service schedule, entered with the vehicle (there is no default). */
 export interface TruckScheduleInput {
   service_interval_km?:      number
-  service_interval_months?:  number
   /** `YYYY-MM-DD` — the last service, or the day it was put into service. */
   last_service_at?:          string
   last_service_odometer_km?: number

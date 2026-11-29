@@ -22,7 +22,6 @@ import { logEvent } from '../../lib/log-event.js'
 export function scheduleOf(truck: any): ServiceScheduleFields {
   return {
     service_interval_km:      truck.service_interval_km ?? null,
-    service_interval_months:  truck.service_interval_months ?? null,
     last_service_at:          asDay(truck.last_service_at),
     last_service_odometer_km: truck.last_service_odometer_km ?? null,
     odometer_km:              truck.odometer_km ?? null,

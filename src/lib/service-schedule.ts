@@ -2,8 +2,12 @@ import { phDay } from './ph-date.js'
 
 /**
  * Routine maintenance: a vehicle is due every `service_interval_km` OR every
- * `service_interval_months` since its last service, whichever comes first.
+ * SERVICE_INTERVAL_MONTHS since its last service, whichever comes first.
  * Mirrored in logistics-frontend/src/app/types/truck.types.ts (serviceStatus).
+ *
+ * The km interval is entered per vehicle; the month interval is the same for
+ * every vehicle and is not entered (user 2026-11-29). The old
+ * trucks.service_interval_months column is no longer read.
  *
  *   missing  — the schedule or a reading hasn't been entered, so nothing can
  *              be worked out (flagged on Maintenance, not blocked)
@@ -13,9 +17,11 @@ import { phDay } from './ph-date.js'
  */
 export type ServiceState = 'missing' | 'ok' | 'due_soon' | 'overdue'
 
+/** Months between services for every vehicle (the km side is per vehicle). */
+export const SERVICE_INTERVAL_MONTHS = 1
+
 export interface ServiceScheduleFields {
   service_interval_km:      number | null
-  service_interval_months:  number | null
   /** `YYYY-MM-DD` */
   last_service_at:          string | null
   last_service_odometer_km: number | null
@@ -48,16 +54,16 @@ function daysBetween(from: string, to: string): number {
 }
 
 export function serviceStatus(t: ServiceScheduleFields, today: string = phDay()): ServiceStatus {
-  const { service_interval_km: everyKm, service_interval_months: everyMonths } = t
+  const everyKm = t.service_interval_km
   if (
-    everyKm == null || everyMonths == null ||
+    everyKm == null ||
     !t.last_service_at || t.last_service_odometer_km == null || t.odometer_km == null
   ) {
     return { state: 'missing', due_km: null, due_date: null, km_left: null, days_left: null }
   }
 
   const due_km    = t.last_service_odometer_km + everyKm
-  const due_date  = addMonths(t.last_service_at, everyMonths)
+  const due_date  = addMonths(t.last_service_at, SERVICE_INTERVAL_MONTHS)
   const km_left   = due_km - t.odometer_km
   const days_left = daysBetween(today, due_date)
 

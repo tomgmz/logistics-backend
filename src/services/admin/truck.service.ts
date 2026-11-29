@@ -12,7 +12,7 @@ import { listOpenVehicleReportsService } from '../driver/report.service.js'
 import type { DriverReport } from '../../types/driver/report.types.js'
 import * as MaintenanceModel from '../../models/admin/truck-maintenance.model.js'
 import { scheduleOf, returnOdometerDue, assertReadingPlausible } from './truck-maintenance.service.js'
-import { serviceStatus, type ServiceStatus } from '../../lib/service-schedule.js'
+import { serviceStatus, SERVICE_INTERVAL_MONTHS, type ServiceStatus } from '../../lib/service-schedule.js'
 import { phDay, asDay } from '../../lib/ph-date.js'
 import { registrationStatus, type RegistrationStatus } from '../../lib/registration-expiry.js'
 import { requestRegistrationExpiryCheck } from '../notification/registration-expiry.scheduler.js'
@@ -59,6 +59,8 @@ async function withLatestInspection<T extends { truck_id: string }>(rows: T[]) {
       last_fleet_return_at: lastReturn,
       // pg hands a `date` back as a Date at local midnight; send the calendar day.
       last_service_at:      schedule.last_service_at,
+      // Fixed for every vehicle, whatever an older row's column still holds.
+      service_interval_months: SERVICE_INTERVAL_MONTHS,
       // Routine service, worked out once here so every screen agrees.
       service_status:       serviceStatus(schedule, today),
       // The Fleet Manager still owes the after-delivery odometer.

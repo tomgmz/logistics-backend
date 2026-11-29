@@ -598,7 +598,7 @@ try {
       status: t.status, model_id: model.id,
       registration_expiry: phDay(t.registration ?? 200 + i * 5),
       assigned_driver_id: t.noDriver ? null : drivers[i].driver_id,
-      service_interval_km: service === 'none' ? null : 10000, service_interval_months: service === 'none' ? null : 6,
+      service_interval_km: service === 'none' ? null : 10000, service_interval_months: service === 'none' ? null : 1,
       last_service_at: lastService, last_service_odometer_km: lastService ? odo - (service === 'overdue' ? 12000 : 3000) : null,
       odometer_km: odo, odometer_recorded_at: ago(60 * (5 + i)),
     })

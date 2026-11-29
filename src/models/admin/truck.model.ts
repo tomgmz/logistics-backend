@@ -1,5 +1,6 @@
 import { pool } from '../../lib/database.js'
 import { CreateTruckInput, UpdateTruckInput } from '../../types/truck.types.js'
+import { SERVICE_INTERVAL_MONTHS } from '../../lib/service-schedule.js'
 
 // `assigned_driver` is the vehicle's regular driver, flattened to the few fields
 // the fleet list shows. Joined here rather than fetched per row because the
@@ -130,7 +131,7 @@ async function create(input: CreateTruckInput) {
       input.plate_number,
       input.model_id  ?? null,
       input.service_interval_km ?? null,
-      input.service_interval_months ?? null,
+      SERVICE_INTERVAL_MONTHS,
       input.last_service_at ?? null,
       input.last_service_odometer_km ?? null,
       input.assigned_driver_id ?? null,
@@ -149,7 +150,6 @@ async function update(truckId: string, input: UpdateTruckInput) {
   if (input.model_id     !== undefined) { fields.push(`model_id = $${index++}`);     values.push(input.model_id) }
   if (input.status       !== undefined) { fields.push(`status = $${index++}`);       values.push(input.status) }
   if (input.service_interval_km      !== undefined) { fields.push(`service_interval_km = $${index++}`);      values.push(input.service_interval_km) }
-  if (input.service_interval_months  !== undefined) { fields.push(`service_interval_months = $${index++}`);  values.push(input.service_interval_months) }
   if (input.last_service_at          !== undefined) { fields.push(`last_service_at = $${index++}`);          values.push(input.last_service_at) }
   if (input.last_service_odometer_km !== undefined) { fields.push(`last_service_odometer_km = $${index++}`); values.push(input.last_service_odometer_km) }
   if (input.registration_expiry      !== undefined) { fields.push(`registration_expiry = $${index++}`);      values.push(input.registration_expiry) }
