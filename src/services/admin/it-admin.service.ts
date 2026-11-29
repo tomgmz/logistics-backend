@@ -512,7 +512,7 @@ export async function startHandover(input: StartHandoverInput, actorId: string) 
   // which the panel shows with "Add your replacement": nothing to undo.
   await pointStandinAtGm(handover, gm)
   const due = new Date(handover.render_due_at).toLocaleDateString('en-PH', {
-    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
+    timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric',
   })
   void notifyHandover([gm.user_id], 'The IT Administrator is leaving',
     `You handle the handover whenever the IT Administrator is not there: you can add, re-send or replace their replacement from your dashboard. If nobody has set their password by ${due}, you take over the IT Administrator's work until the new IT Administrator starts.`,

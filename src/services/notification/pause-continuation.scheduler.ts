@@ -91,7 +91,7 @@ function formatClock(at: number): string {
 /** "Nov 5, 2026", PH time. */
 function formatDay(at: number): string {
   return new Intl.DateTimeFormat('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila',
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila',
   }).format(new Date(at))
 }
 

@@ -59,10 +59,10 @@ const CODE_WORDS: Record<string, string> = {
 }
 
 const MANILA_DATE_TIME = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
 })
 const PLAIN_DATE = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
+  timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric',
 })
 
 const cap = (w: string) => w.split(' ').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ')

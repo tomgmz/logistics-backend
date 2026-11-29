@@ -302,7 +302,7 @@ function shiftDay(day: string, n: number): string {
 /** "Nov 12, 2026, 12:00 AM", PH time. */
 function formatPhDateTime(at: Date): string {
   return new Intl.DateTimeFormat('en-PH', {
-    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+    month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
     hour12: true, timeZone: 'Asia/Manila',
   }).format(at)
 }

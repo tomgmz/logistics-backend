@@ -90,10 +90,10 @@ function minutesText(min: number): string {
   return r ? `${h} hr ${r} min` : `${h} hr`
 }
 
-/** "Nov 27, 2026, 7:00 AM" from a bare date and time (Manila). */
+/** "November 27, 2026, 7:00 AM" from a bare date and time (Manila). */
 function planText(date: string, time: string | null): string {
   const [y, mo, d] = date.slice(0, 10).split('-').map(Number)
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
   const day = `${months[mo - 1]} ${d}, ${y}`
   if (!time) return day
   const [h, m] = time.split(':').map(Number)
