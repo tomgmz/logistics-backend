@@ -201,6 +201,13 @@ router.post('/inbox/:id/resolve', isSupportDesk, requireModule('support-tickets'
   catch (err) { fail(res, err) }
 })
 
+// Reopening is an edit: a Read Only Tickets tier cannot.
+router.post('/inbox/:id/reopen', isSupportDesk, requireModule('support-tickets'), async (req: Request, res: Response) => {
+  const id = idOf(req, res); if (!id) return
+  try { res.status(200).json({ status: 'success', data: await Chat.reopen(id, req.user!.sub) }) }
+  catch (err) { fail(res, err) }
+})
+
 router.post('/inbox/:id/ticket', isSupportDesk, requireModule('support-tickets'), validate(toTicketSchema), async (req: Request, res: Response) => {
   const id = idOf(req, res); if (!id) return
   try { res.status(201).json({ status: 'success', data: await Chat.toTicket(id, req.user!.sub, req.body) }) }

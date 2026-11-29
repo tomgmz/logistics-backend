@@ -455,6 +455,11 @@ export async function staffReply(
 ): Promise<MessageRow> {
   const conv = await getConversation(id)
   if (conv.status === 'assistant') throw err('The client is still with the assistant; this conversation was not passed to the team', 409)
+  // Resolved (user 2026-11-29): staff reopen it on purpose first; only a
+  // client message reopens it by itself.
+  if (conv.status === 'resolved') {
+    throw Object.assign(err('This conversation is resolved. Reopen it before replying.', 409), { code: 'resolved' })
+  }
 
   // Owned by a colleague who is still active: take it over first.
   if (conv.assigned_to && conv.assigned_to !== staffId) {
@@ -487,7 +492,6 @@ export async function staffReply(
     status: 'replied', last_message_at: now, last_staff_message_at: now, last_staff_replier_id: staffId,
     // The first reply makes them the owner (also after the old owner left).
     ...(conv.assigned_to !== staffId ? { assigned_to: staffId, assigned_at: now } : {}),
-    ...(conv.status === 'resolved' ? { resolved_at: null, resolved_by: null, resolved_reason: null } : {}),
   })
   announce(conv, m)
   // The staff member has read everything up to their own reply.
@@ -546,6 +550,31 @@ export async function resolve(
       fresh.title || 'Our team marked your conversation resolved.',
       () => ({ conversation_id: id, action_url: '/client/dashboard?chat=messages' }))
   }
+  return fresh
+}
+
+/**
+ * Staff reopen a resolved conversation (user 2026-11-29): the only way staff
+ * can write in it again. Any age (the client's 7-day window doesn't bind
+ * staff); back to Waiting, so it shows in the queue until someone replies.
+ * An assistant-only chat never reached the team, so there is nothing to reopen.
+ */
+export async function reopen(id: string, staffId: string): Promise<ConversationRow> {
+  const conv = await getConversation(id)
+  if (conv.status !== 'resolved') return conv
+  if (!conv.handed_over_at) throw err('The assistant handled this conversation alone; there is nothing for the team to reopen', 409)
+  const now = new Date().toISOString()
+  // Guarded: two people pressing Reopen (or a client writing) at once reopen it once.
+  const { data, error } = await supabase.from('support_conversations')
+    .update({ status: 'waiting', resolved_at: null, resolved_by: null, resolved_reason: null, updated_at: now })
+    .eq('conversation_id', id).eq('status', 'resolved').select('*')
+  if (error) throw error
+  if (!data?.length) return getConversation(id)
+  const fresh = data[0] as ConversationRow
+  const name = await push.getDisplayName(staffId)
+  await systemLine(fresh, 'reopened', `Reopened by ${name} from our team.`)
+  logEvent({ user_id: staffId, log_type: 'admin_activity', action: 'support_chat_reopened',
+    description: `${name} reopened client conversation ${conversationRef(fresh.conversation_number)}` })
   return fresh
 }
 

@@ -264,6 +264,11 @@ export async function replyToTicket(ticketId: string, staffUserId: string, body:
   const { data: row, error } = await supabase.from('support_tickets').select(TICKET_SELECT).eq('ticket_id', ticketId).maybeSingle()
   if (error) throw error
   if (!row) throw Object.assign(new Error('Ticket not found'), { statusCode: 404 })
+  // Resolved (user 2026-11-29): staff reopen it on purpose first; only the
+  // client's email reply reopens it by itself.
+  if ((row as any).status === 'resolved') {
+    throw Object.assign(new Error('This ticket is resolved. Reopen it before replying.'), { statusCode: 409, code: 'resolved' })
+  }
   const ticket = withRef(row as any)
   const { contact, company } = contactOf(row)
   if (!contact?.email) throw Object.assign(new Error('This client has no email address, so the reply cannot be sent'), { statusCode: 409 })
@@ -385,6 +390,45 @@ export async function resolveTicket(ticketId: string, actorId: string, note: str
       note:       ticket.resolution_note,
     }).catch((err) => console.error('[support] resolved email failed', ticket.reference, err?.message))
   }
+  return ticket
+}
+
+/**
+ * Staff reopen a resolved ticket (user 2026-11-29): the only way staff can
+ * reply on it again. Same fields as a client's email reopening it
+ * (ticket-replies.service). The client is not emailed: the reply that
+ * follows is what reaches them.
+ */
+export async function reopenTicket(ticketId: string, actorId: string) {
+  const { data: existing, error: readErr } = await supabase
+    .from('support_tickets').select(TICKET_SELECT).eq('ticket_id', ticketId).maybeSingle()
+  if (readErr) throw readErr
+  if (!existing) throw new Error('Ticket not found')
+  if ((existing as any).status !== 'resolved') return withRef(existing as any)
+
+  const now = new Date().toISOString()
+  // Guarded: a second Reopen (or the client's email arriving at once) is a no-op.
+  const { data, error } = await supabase
+    .from('support_tickets')
+    .update({
+      status: 'open', resolved_at: null, resolved_by: null,
+      reopened_at: now, reopen_count: ((existing as any).reopen_count ?? 0) + 1, updated_at: now,
+    })
+    .eq('ticket_id', ticketId)
+    .eq('status', 'resolved')
+    .select(TICKET_SELECT)
+  if (error) throw error
+  if (!data?.length) {
+    const { data: fresh } = await supabase.from('support_tickets').select(TICKET_SELECT).eq('ticket_id', ticketId).single()
+    return withRef(fresh as any)
+  }
+  const ticket = withRef(data[0] as any)
+  logEvent({
+    user_id:     actorId,
+    log_type:    'admin_activity',
+    action:      'support_ticket_reopened_by_staff',
+    description: `Support ticket ${ticket.reference} reopened by staff`,
+  })
   return ticket
 }
 

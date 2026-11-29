@@ -179,6 +179,16 @@ router.post('/tickets/:id/reply', authenticate, authenticatedLimiter, isSupportD
     }
   })
 
+// Reopening is an edit too; staff must reopen a resolved ticket before replying.
+router.patch('/tickets/:id/reopen', authenticate, authenticatedLimiter, isSupportDesk, requireModule('support-tickets'),
+  async (req: Request, res: Response) => {
+    try {
+      const id = String(req.params.id)
+      if (!z.string().uuid().safeParse(id).success) return res.status(400).json({ status: 'error', message: 'Invalid ticket' })
+      res.status(200).json({ status: 'success', data: await Support.reopenTicket(id, req.user!.sub) })
+    } catch (err) { fail(res, err) }
+  })
+
 router.patch('/tickets/:id/resolve', authenticate, authenticatedLimiter, isSupportDesk, requireModule('support-tickets'), validate(resolveSchema),
   async (req: Request, res: Response) => {
     try {

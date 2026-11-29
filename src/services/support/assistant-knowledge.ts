@@ -401,7 +401,8 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'each ticket; reply to ' +
     'that email to add details. Our team answers by email and you can follow your tickets in the Tickets tab. If a ' +
     'ticket was marked resolved but the problem is not fixed, reply to its email from the address on your account: ' +
-    'the ticket opens again and our team is told.', 'client'),
+    'the ticket opens again and our team is told. Our team does not write on a resolved ticket without opening ' +
+    'it again first, so a new message from us always comes with the ticket open.', 'client'),
   P('ops-messages', 'Can I message the driver or the office?',
     'Yes, the office. Ask your question in the help assistant; if it cannot help, or you want a person, tap ' +
     '"Talk to our team". The same conversation goes to our Operations Managers and Company Administrators: anyone ' +
@@ -412,7 +413,7 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'right now, call us. If you do not answer our reply, we send a reminder after 3 days and the conversation ' +
     'closes after 7 days; our team can also mark it resolved. A conversation only with the assistant closes after ' +
     '24 hours without a new question. Writing in a closed conversation within 7 days opens it again; after that ' +
-    'start a new one. Messages are ' +
+    'start a new one. Our team can also open a resolved conversation again when they need to follow up. Messages are ' +
     'for questions; changes to a booking are made in Booking. Clients cannot message drivers. Older one-to-one ' +
     'messages from a staff member are under Earlier messages and are read-only.', 'client'),
 ]
