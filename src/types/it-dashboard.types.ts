@@ -242,18 +242,6 @@ export interface ManagedRoleCounts {
   total:       number
 }
 
-export type AttentionReason = 'locked' | 'temporarily_locked' | 'never_signed_in' | 'dormant'
-
-export interface AttentionAccount {
-  user_id:       string
-  name:          string
-  email:         string
-  role:          ManagedStaffRole
-  reason:        AttentionReason
-  /** locked_until for a temporary lockout; else the last sign-in (dormant) or creation (never signed in). */
-  since:         string | null
-}
-
 export interface ItAccountsOverview {
   generated_at: string
   totals: {
@@ -263,14 +251,8 @@ export interface ItAccountsOverview {
     locked:          number
     /** Password reset requests waiting in the IT Administrator's queue. */
     resets_waiting:  number
-    never_signed_in: number
-    dormant:         number
-    dormant_days:    number
   }
   by_role:   ManagedRoleCounts[]
-  /** Locked first, then never signed in, then dormant; at most ATTENTION_LIMIT. */
-  attention: AttentionAccount[]
-  attention_total: number
   /** The newest accounts, newest first. */
   recent:    (StaffAccount & { role: ManagedStaffRole })[]
 }
