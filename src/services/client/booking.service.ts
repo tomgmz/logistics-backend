@@ -22,6 +22,7 @@ import { badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { requestDriverCallCheck } from '../notification/driver-call.scheduler.js'
 import { bookingRef, bookingRefById } from '../../lib/booking-ref.js'
 import { isBeforeScheduledDay, phDay, phDayPlusMonth, phTimeHHMM, SAME_DAY_LATEST_CALL_TIME, sameDayBookingOpen } from '../../lib/ph-date.js'
+import { MAX_RESUBMISSIONS } from '../../lib/resubmission.js'
 import { notifyStage, hasGmApprovers, emailDeliveryConfirm } from '../notification/notification.service.js'
 import { assertBookingVehicleInService, crewOnBooking, releaseCrew } from '../admin/fleet-availability.service.js'
 import {
@@ -673,9 +674,6 @@ export async function gmReviewService(
   return advanced ?? booking
 }
 
-/** How many times one booking can be corrected and resubmitted after a rejection. */
-export const MAX_RESUBMISSIONS = 3
-
 /**
  * Whether a booking is an 8338 rejection still waiting on the client: turned
  * down by the General Manager or cancelled by the Company Administrator, never
@@ -713,7 +711,7 @@ export async function resubmitBookingService(
   // Three corrections per booking; after the third rejection the client can
   // only cancel it (and make a new booking if still needed).
   if ((existing.resubmission_count ?? 0) >= MAX_RESUBMISSIONS) {
-    throw conflict(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed. Cancel it and make a new booking instead.`)
+    throw conflict(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so the rejection is final. Make a new booking if you still need the delivery.`)
   }
 
   if (!input.destinations || input.destinations.length === 0) {
@@ -821,6 +819,11 @@ export async function closeRejectedBookingService(
 
   if (!isAwaitingClientAfterRejection(existing)) {
     throw conflict('Only a rejected booking can be cancelled this way')
+  }
+  // Resubmitted the most times allowed: the rejection is already final and
+  // the client has nothing left to cancel (user 2026-11-30).
+  if ((existing.resubmission_count ?? 0) >= MAX_RESUBMISSIONS) {
+    throw conflict(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, so its rejection is already final.`)
   }
 
   const booking = await BookingModel.closeByClient(bookingId)

@@ -12,6 +12,7 @@ import { BookingWithRelations } from '../../types/client/booking.types.js'
 import { bookingRef, bookingUrlKey } from '../../lib/booking-ref.js'
 import { formatManilaTimestamp, sendDeliveryConfirmEmail } from '../../lib/mailer.js'
 import { logSystemError } from '../../lib/log-system.js'
+import { MAX_RESUBMISSIONS } from '../../lib/resubmission.js'
 
 // --- read-side pass-throughs ------------------------------------------------
 
@@ -210,10 +211,11 @@ function bookingLabel(booking: BookingWithRelations): string {
 
 // What the client can do about a rejection, appended to both rejection messages.
 const NEXT_STEP_AFTER_REJECTION = 'You can edit the booking and resubmit it for another review, or cancel it.'
-// After the third resubmission (MAX_RESUBMISSIONS) only cancelling is left.
+// After the third resubmission (MAX_RESUBMISSIONS) the rejection is final:
+// nothing to resubmit or cancel (user 2026-11-30).
 const nextStepAfterRejection = (booking: { resubmission_count?: number | null }) =>
-  (booking.resubmission_count ?? 0) >= 3
-    ? 'It was already resubmitted 3 times, the most allowed, so it cannot be resubmitted again. Cancel it and make a new booking if you still need the delivery.'
+  (booking.resubmission_count ?? 0) >= MAX_RESUBMISSIONS
+    ? `It was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so this rejection is final. Make a new booking if you still need the delivery.`
     : NEXT_STEP_AFTER_REJECTION
 
 function copyFor(

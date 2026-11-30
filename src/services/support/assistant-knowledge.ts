@@ -98,7 +98,9 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
       'The notification and the booking in Transaction History show the reason it was turned down. Open it and ' +
       'choose Edit & Resubmit: fix what the reason mentions (often the date, cargo details or an address) and ' +
       'resubmit; it goes back for approval with the same booking number. A booking can be resubmitted at most 3 ' +
-      'times; after that you can only cancel it and make a new booking. Or choose Cancel Booking. If the reason ' +
+      'times; if it is rejected again after the third resubmission, that rejection is final (no Edit & ' +
+      'Resubmit or Cancel Booking), so make a new booking if you still need the delivery. Or choose Cancel ' +
+      'Booking. If the reason ' +
       'is unclear, tap "Talk to our team" in the help assistant and we will explain.',
   },
   {
