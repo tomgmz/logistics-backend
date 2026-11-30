@@ -115,8 +115,12 @@ export async function runLateStartTick(now = Date.now()): Promise<Record<string,
   const [assigned, flagged] = await Promise.all([
     supabase.from('bookings').select(COLUMNS)
       .eq('status', 'assigned')
-      .gte('schedule_date', phDay(now - 2 * DAY_MS))
-      .lte('schedule_date', phDay(now + DAY_MS)),
+      // The booking or its driver call around today: a call may be set any
+      // day before the booking (2026-12-01).
+      .or(
+        `and(schedule_date.gte.${phDay(now - 2 * DAY_MS)},schedule_date.lte.${phDay(now + DAY_MS)}),` +
+        `and(driver_call_date.gte.${phDay(now - 2 * DAY_MS)},driver_call_date.lte.${phDay(now + DAY_MS)})`,
+      ),
     supabase.from('bookings').select(COLUMNS).not('late_start_for', 'is', null),
   ])
   if (assigned.error) throw assigned.error

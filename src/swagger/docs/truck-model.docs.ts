@@ -34,7 +34,6 @@ export const truckModelPaths = {
               body_type:          'Wing Van',
               dimension_mm:       '12192 x 2438 x 2591',
               suitable_for:       'Dry goods, electronics, garments',
-              stackable_friendly: true,
               max_volume_cbm:     67.5,
               max_weight_kg:      15000,
               max_length_cm:      1219.2,
@@ -102,7 +101,6 @@ export const truckModelPaths = {
             schema: { $ref: '#/components/schemas/UpdateTruckModelRequest' },
             example: {
               max_weight_kg:      18000,
-              stackable_friendly: false,
             },
           },
         },

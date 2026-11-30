@@ -9,7 +9,6 @@ export interface TruckModel {
   width_mm?:          number | null
   height_mm?:         number | null
   suitable_for?:      string | null
-  stackable_friendly: boolean
   max_volume_cbm?:    number | null
   max_weight_kg?:     number | null
   max_length_cm?:     number | null
@@ -24,7 +23,6 @@ export interface CreateTruckModelInput {
   vehicle_type:       string
   dimension_mm?:      string | null
   suitable_for?:      string | null
-  stackable_friendly?: boolean
   max_volume_cbm?:    number | null
   max_weight_kg?:     number | null
   max_length_cm?:     number | null
@@ -36,7 +34,6 @@ export interface UpdateTruckModelInput {
   vehicle_type?:      string
   dimension_mm?:      string | null
   suitable_for?:      string | null
-  stackable_friendly?: boolean
   max_volume_cbm?:    number | null
   max_weight_kg?:     number | null
   max_length_cm?:     number | null

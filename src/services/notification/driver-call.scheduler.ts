@@ -64,13 +64,18 @@ export function pickupLabel(scheduleDate: string, callTime: string | null): stri
 /** Assigned bookings around today — a narrow window keeps the tick cheap. */
 async function findCandidates(now: Date): Promise<CandidateRow[]> {
   const dateOnly = (d: Date) => d.toISOString().slice(0, 10)
+  const from = dateOnly(new Date(now.getTime() - DAY_MS))
+  const to   = dateOnly(new Date(now.getTime() + 2 * DAY_MS))
   const { data, error } = await supabase
     .from('bookings')
     .select('booking_id, schedule_date, call_time, driver_call_time, driver_call_date, driver_call_reminder_for')
     .eq('status', 'assigned')
-    .gte('schedule_date', dateOnly(new Date(now.getTime() - DAY_MS)))
-    // +2 days: a driver call may fall on the day before the booking.
-    .lte('schedule_date', dateOnly(new Date(now.getTime() + 2 * DAY_MS)))
+    // The booking is around today, or its driver call is (a call may be set
+    // any day before the booking, so the booking itself can be days away).
+    .or(
+      `and(schedule_date.gte.${from},schedule_date.lte.${to}),` +
+      `and(driver_call_date.gte.${from},driver_call_date.lte.${to})`,
+    )
 
   if (error) throw error
   return (data ?? []) as CandidateRow[]
@@ -82,7 +87,7 @@ export async function runDriverCallTick(now = new Date()): Promise<number> {
   let sent = 0
 
   for (const row of rows) {
-    // The driver's call has its own day (booking day or the day before).
+    // The driver's call has its own day (the booking day or any day before).
     if (!row.driver_call_time) continue
     const at = callAt(row.driver_call_date ?? row.schedule_date, row.driver_call_time)
     if (!at) continue

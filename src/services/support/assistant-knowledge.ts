@@ -275,7 +275,7 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'The call time is the time on the booking day when the truck should be at your pickup point. You pick it in ' +
     '5-minute steps when booking. After the vehicle and driver are assigned, our Operations team sets the ' +
     'driver\'s own call time: when the driver leaves so the truck reaches you on time. It is always earlier than ' +
-    'your call time (it can be the night before an early-morning pick-up).'),
+    'your call time (it can be the night before an early-morning pick-up, or earlier for a far pick-up).'),
   P('ops-after-hours', 'What happens if I book after office hours?',
     'You can send a booking at any time. One sent outside office hours (Monday to Saturday, 8:00 AM to 5:00 PM) ' +
     'is reviewed when the office opens.'),

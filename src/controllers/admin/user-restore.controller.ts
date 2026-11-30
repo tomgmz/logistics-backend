@@ -15,7 +15,8 @@ function restoreHandler(role: BanManagedUserRole, label: string, action: string)
       res.status(200).json({ status: 'success', message: `${label} restored`, data })
     } catch (err: any) {
       const oneGm  = isOneGeneralManagerError(err)
-      const status = err.message.includes('not found') ? 404
+      const status = typeof err.status === 'number' ? err.status
+        : err.message.includes('not found') ? 404
         : err.message.includes('not archived') || err.message.includes('Only one IT Administrator') || oneGm ? 409
         : 500
       res.status(status).json({ status: 'error', message: oneGm ? ONE_GENERAL_MANAGER_MESSAGE : err.message })

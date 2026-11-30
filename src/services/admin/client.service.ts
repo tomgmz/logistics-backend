@@ -6,6 +6,7 @@ import { logEvent } from '../../lib/log-event.js'
 import { generateSecurePassword, sendWelcomeEmail } from '../../lib/mailer.js'
 import { deleteAuthUserSafely } from '../../lib/auth-helpers.js'
 import { assertPhoneAvailable } from '../../lib/phone-unique.js'
+import { assertCompanyNameAvailable } from '../../lib/company-name-unique.js'
 import { errorMessage } from '../../lib/error-message.js'
 import { requestContractExpiryCheck } from '../notification/contract-expiry.scheduler.js'
 import { CONTRACT_TOO_LONG, contractMaxDay } from '../../lib/contract-status.js'
@@ -26,6 +27,7 @@ export async function createClient(
   actorId?: string | null,
 ) {
   await assertPhoneAvailable(input.phone)
+  await assertCompanyNameAvailable(input.company_name)
 
   const password = generateSecurePassword()
 
@@ -85,6 +87,7 @@ export async function updateClient(
   actorId?: string | null,
 ) {
   await assertPhoneAvailable(input.phone, userId)
+  await assertCompanyNameAvailable(input.company_name, userId)
 
   // A new contract date runs 1 year at most. Only a changed date is checked, so
   // a client saved before the rule with a longer date can still be edited.

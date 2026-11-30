@@ -27,7 +27,7 @@ export async function createClient(req: Request, res: Response) {
     const data = await ClientService.createClient(req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (err: any) {
-    res.status(500).json({ status: 'error', message: err.message })
+    res.status(err.status ?? 500).json({ status: 'error', message: err.message })
   }
 }
 

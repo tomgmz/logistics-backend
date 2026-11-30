@@ -554,7 +554,7 @@ try {
     const type = pick(types, i)
     const name = `${pick(['Isuzu', 'Fuso', 'Hino', 'Foton', 'Hyundai'], i)} ${wheels}-Wheeler ${type} ${pad(i + 1)}`
     const id = await ins('truck_models', 'model_id', {
-      name, vehicle_type: type, suitable_for: 'FMCG', stackable_friendly: i % 2 === 0,
+      name, vehicle_type: type, suitable_for: 'FMCG',
       max_weight_kg: wheels * 1200, max_volume_cbm: wheels * 5, max_length_cm: 400 + wheels * 60,
       length_mm: 4000 + wheels * 600, width_mm: 2100, height_mm: 2200, image_url: FILES.model.ref,
       archived_at: i >= 18 ? ago(60 * 24 * 10) : null,

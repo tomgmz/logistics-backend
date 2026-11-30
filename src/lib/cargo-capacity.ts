@@ -49,7 +49,6 @@ interface TruckSpecRow {
   length_mm:          number | null
   width_mm:           number | null
   height_mm:          number | null
-  stackable_friendly: boolean | null
 }
 
 interface CargoFootprintRow {
@@ -104,7 +103,7 @@ export async function checkTruckCapacity(
     ),
     pool.query<TruckSpecRow>(
       `SELECT tm.name, tm.max_weight_kg, tm.max_volume_cbm, tm.max_length_cm,
-              tm.length_mm, tm.width_mm, tm.height_mm, tm.stackable_friendly
+              tm.length_mm, tm.width_mm, tm.height_mm
          FROM trucks t
          JOIN truck_models tm ON tm.model_id = t.model_id
         WHERE t.truck_id = $1`,
@@ -185,9 +184,10 @@ export async function checkTruckCapacity(
         continue
       }
       available = Math.min(available, perLayer)
-      // Double-decking only where the booking did not flag non-stackable cargo
-      // and the body is built for it.
-      const layers = !booking.non_stackable_cargo && truck.stackable_friendly ? 2 : 1
+      // Double-decking where the booking did not flag non-stackable cargo and
+      // two of the item fit under the roof (no roof height known: allowed).
+      // Stacking is a property of the cargo; the body only limits it by height.
+      const layers = !booking.non_stackable_cargo && (bedH === null || h * 2 <= bedH) ? 2 : 1
       needed += Math.ceil(q / layers)
     }
 

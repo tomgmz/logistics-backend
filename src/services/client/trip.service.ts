@@ -248,12 +248,13 @@ export async function setDriverCallTimeService(
   const callDay = driverCallTime ? (driverCallDate ?? scheduleDay) : null
 
   if (driverCallTime && callDay) {
-    // The call may fall on the booking day or the day before (e.g. 10:00 PM
-    // the night before a 12:00 AM start), never earlier and never after the
-    // start the client booked (user 2026-11-17).
-    const dayBefore = shiftDay(scheduleDay, -1)
-    if (callDay !== scheduleDay && callDay !== dayBefore) {
-      throw badRequest('The driver call time must be on the booking day or the day before.')
+    // The call may fall on the booking day or any day before it (a 10:00 PM
+    // call the night before a 12:00 AM start, or a far pick-up that leaves days
+    // early), never after the booking day nor after the start the client booked
+    // (user 2026-11-17; earlier days allowed 2026-12-01). A past day fails the
+    // "already passed" check below.
+    if (callDay > scheduleDay) {
+      throw badRequest('The driver call time cannot be after the booking day.')
     }
     const callAt  = phInstant(callDay, driverCallTime)
     const startAt = phInstant(scheduleDay, String(booking.call_time ?? ''))
@@ -290,13 +291,6 @@ function phInstant(day: string, time: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^\d{2}:\d{2}$/.test(hm)) return null
   const at = new Date(`${day}T${hm}:00+08:00`)
   return Number.isNaN(at.getTime()) ? null : at
-}
-
-/** A calendar day moved by `n` days. */
-function shiftDay(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
 }
 
 /** "Nov 12, 2026, 12:00 AM", PH time. */

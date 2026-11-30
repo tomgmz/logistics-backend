@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase.js'
+import { assertCompanyNameAvailable } from '../../lib/company-name-unique.js'
 import { logEvent } from '../../lib/log-event.js'
 import { revokeAllUserSessions } from '../../models/auth/auth.model.js'
 
@@ -101,6 +102,14 @@ export async function restoreArchivedUser(
   if (existing.status !== 'archived') throw new Error(`${entityLabel} is not archived`)
 
   if (role === 'general_manager') await assertNoGeneralManager()
+
+  // Another client took this company's name while it was archived.
+  if (role === 'client') {
+    const { data: client, error: cErr } = await supabase
+      .from('clients').select('company_name').eq('user_id', userId).maybeSingle()
+    if (cErr) throw cErr
+    await assertCompanyNameAvailable(client?.company_name, userId)
+  }
 
   if (role === 'it_admin') {
     const { count, error: cntErr } = await supabase
