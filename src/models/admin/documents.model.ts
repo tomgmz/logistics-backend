@@ -35,9 +35,15 @@ const LIBRARY_SQL = `
     d.file_url,
     COALESCE(d.original_name, regexp_replace(d.file_url, '^.*/', '')) AS file_name,
     d.uploaded_at,
-    -- A Proof of Delivery names the drop-off it proves (2026-11-27).
-    (SELECT 'Drop-off ' || bd.sequence_order || ' · ' || bd.address
-       FROM booking_destinations bd WHERE bd.destination_id = d.destination_id) AS detail,
+    -- A Proof of Delivery names the drop-off it proves (2026-11-27); a Proof
+    -- of Pickup the run whose loading it proves (2026-12-01).
+    COALESCE(
+      (SELECT 'Drop-off ' || bd.sequence_order || ' · ' || bd.address
+         FROM booking_destinations bd WHERE bd.destination_id = d.destination_id),
+      (SELECT CASE WHEN (SELECT count(*) FROM booking_trips o
+                          WHERE o.booking_id = tr.booking_id AND o.status <> 'cancelled') > 1
+                   THEN 'Trip ' || tr.trip_number || ' · pickup' ELSE 'Pickup' END
+         FROM booking_trips tr WHERE tr.trip_id = d.trip_id)) AS detail,
     d.notes,
     NULL::text                          AS override_reason,
     d.booking_id,
@@ -506,6 +512,8 @@ export interface NewStaffDocument {
   truck_id:      string | null
   /** The drop-off a Proof of Delivery proves (clears its "Proof missing" once approved). */
   destination_id: string | null
+  /** The run whose pickup a Proof of Pickup proves (clears its "Proof missing"). */
+  trip_id:       string | null
   document_type: StaffDocumentType
   other_label:   string | null
   file_url:      string
@@ -522,7 +530,7 @@ export interface NewStaffDocument {
 
 export async function insertStaffDocuments(docs: NewStaffDocument[]): Promise<string[]> {
   if (docs.length === 0) return []
-  const cols = ['booking_id', 'client_id', 'truck_id', 'destination_id', 'document_type', 'other_label', 'file_url', 'original_name', 'public_id', 'file_format', 'bytes', 'notes', 'uploaded_by', 'status', 'reviewed_at'] as const
+  const cols = ['booking_id', 'client_id', 'truck_id', 'destination_id', 'trip_id', 'document_type', 'other_label', 'file_url', 'original_name', 'public_id', 'file_format', 'bytes', 'notes', 'uploaded_by', 'status', 'reviewed_at'] as const
   const params: unknown[] = []
   const tuples = docs.map((d) => {
     const slots = cols.map((c) => {

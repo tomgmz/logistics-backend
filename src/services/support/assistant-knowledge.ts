@@ -320,13 +320,14 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'At the pickup and at every drop-off the driver records four steps in order: arrived (only within 300 m of ' +
     'the stop), started loading or unloading, finished, then a proof photo. The photo is stamped with the plate, ' +
     'time, place and driver, and must be taken near the stop. These stop times are shown on your booking.'),
-  P('ops-proof-no-photo', 'Why does one of my drop-offs have no proof photo?',
-    'If the driver could not record a drop-off (for example the phone was stolen, lost or out of battery), our ' +
-    'office records it for the driver, so the drop-off shows as delivered without a photo, and its stop time ' +
-    'reads "recorded by the office" instead of "proof sent". If the office recorded it later than the actual ' +
-    'delivery, it corrects that time to when the goods really arrived. The proof then comes ' +
-    'from the signed delivery receipt: our team uploads it and it appears with ' +
-    'your booking\'s documents in Transaction History. Until then our office is reminded every working morning.'),
+  P('ops-proof-no-photo', 'Why does my pickup or one of my drop-offs have no proof photo?',
+    'If the driver could not record a pickup or a drop-off (for example the phone was stolen, lost or out of ' +
+    'battery), our office records it for the driver, so it shows as picked up or delivered without a photo, and ' +
+    'its stop time reads "recorded by the office" instead of "proof sent". If the office recorded it later than ' +
+    'the actual time, it corrects that time to when it really happened. The proof then comes from the signed ' +
+    'paper: for a drop-off the signed delivery receipt (Proof of Delivery), for a pickup the signed loading ' +
+    'slip (Proof of Pickup). Our team uploads it and it appears with your booking\'s documents in Transaction ' +
+    'History. Until then our office is reminded every working morning.'),
   P('ops-driver-reorder', 'Can the driver change the order of my drop-offs?',
     'Yes, the driver may change the order on the road, for example when a bay is closed or because of traffic. ' +
     'Our office is told why. If the new order makes one of your drop-offs about 30 minutes or more later than ' +

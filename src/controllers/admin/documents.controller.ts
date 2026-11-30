@@ -192,6 +192,19 @@ export async function listBookingDropoffs(req: Request, res: Response) {
   }
 }
 
+/** A booking's runs and their pickup proof state, for a Proof of Pickup's Trip choice (2026-12-01). */
+export async function listBookingPickups(req: Request, res: Response) {
+  if (scopeOf(req) === 'fleet') return outOfScope(res)
+  const bookingId = param(req.params.bookingId)
+  if (!UUID_RE.test(bookingId)) return res.status(400).json({ status: 'error', message: 'Invalid booking id.' })
+  try {
+    const data = await DocumentsService.listBookingPickups(bookingId)
+    res.status(200).json({ status: 'success', data })
+  } catch (err) {
+    fail(res, err)
+  }
+}
+
 /** The vehicle picker for uploading a vehicle's paperwork. */
 export async function searchVehicles(req: Request, res: Response) {
   try {
@@ -223,6 +236,7 @@ export async function uploadDocuments(req: Request, res: Response) {
       bookingId:    req.body.booking_id ?? null,
       truckId:      req.body.truck_id ?? null,
       destinationId: req.body.destination_id ?? null,
+      tripId:       req.body.trip_id ?? null,
       documentType: req.body.document_type,
       otherLabel:   req.body.other_label ?? null,
       notes:        req.body.notes?.trim() || null,

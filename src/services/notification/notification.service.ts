@@ -531,12 +531,22 @@ function copyFor(
                '. Start the delivery in the app, or tell the office if something is holding you up.',
       }
     case 'proof_missing_staff': {
-      const n = extra?.dropoffCount ?? 1
-      const which = n === 1 ? 'A drop-off' : `${n} drop-offs`
+      // Drop-offs (2026-11-27) and pickups (2026-12-01) recorded without a photo.
+      const n = extra?.dropoffCount ?? (extra?.pickupCount ? 0 : 1)
+      const p = extra?.pickupCount ?? 0
+      const parts: string[] = []
+      if (n > 0) parts.push(n === 1 ? 'a drop-off' : `${n} drop-offs`)
+      if (p > 0) parts.push(p === 1 ? 'a pickup' : `${p} pickups`)
+      const several = n + p > 1
+      const what = parts.join(' and ')
+      const upload = [
+        n > 0 ? 'the signed delivery receipt as a Proof of Delivery for each drop-off' : null,
+        p > 0 ? 'the signed loading slip as a Proof of Pickup for each pickup' : null,
+      ].filter(Boolean).join(', and ')
       return {
-        title: 'Proof of delivery missing',
-        body:  `Booking ${label}: ${which} ${n === 1 ? 'was' : 'were'} recorded without a photo and ${n === 1 ? 'has' : 'have'} no Proof of Delivery. ` +
-               'Upload the signed delivery receipt as a Proof of Delivery for the drop-off; the client sees it at once. ' +
+        title: n > 0 && p > 0 ? 'Proof missing' : p > 0 ? 'Proof of pickup missing' : 'Proof of delivery missing',
+        body:  `Booking ${label}: ${what.charAt(0).toUpperCase()}${what.slice(1)} ${several ? 'were' : 'was'} recorded without a photo and ${several ? 'have' : 'has'} no proof on file. ` +
+               `Upload ${upload}; the client sees it at once. ` +
                'You will be reminded each office morning until it is uploaded.',
       }
     }
@@ -630,6 +640,8 @@ export interface NotifyExtra {
   minutesLeft?:   number
   /** The client's pick-up time ("8:00 AM"), next to the driver's call time. */
   pickupTimeLabel?: string
+  // proof_missing_staff: how many pickups (runs) still have no proof (2026-12-01).
+  pickupCount?:   number
   // For the pause-continuation stages: the day the delivery continues ("Oct 26, 2026").
   continuationDate?: string
   // pause_unresolved_gm: it is about a driver's unanswered "Ready to continue".

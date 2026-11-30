@@ -7,7 +7,7 @@ import { OTHER_LABEL_MAX, UPLOADABLE_DOCUMENT_TYPES, VEHICLE_DOCUMENT_TYPES } fr
 const blankToNull = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? null : v)
 
 /**
- * Proof of Delivery and Other need a booking; Other also needs its typed-in
+ * Proof of Delivery, Proof of Pickup and Other need a booking; Other also needs its typed-in
  * type. Vehicle Registration and Insurance need a vehicle; Other may name a
  * vehicle instead of a booking (one or the other, never both). Contract is no
  * longer uploaded (2026-11-27).
@@ -17,7 +17,9 @@ export const uploadStaffDocumentsSchema = z.object({
   truck_id:      z.preprocess(blankToNull, z.string().uuid('Choose the vehicle this document belongs to').nullable().optional()),
   // The drop-off a Proof of Delivery proves (optional; filled in on a one-drop-off booking).
   destination_id: z.preprocess(blankToNull, z.string().uuid('Choose a drop-off on this booking').nullable().optional()),
-  document_type: z.enum(UPLOADABLE_DOCUMENT_TYPES, { message: 'Choose Proof of Delivery, Vehicle Registration, Insurance or Other' }),
+  // The run whose pickup a Proof of Pickup proves (optional; filled in on a one-run booking).
+  trip_id:       z.preprocess(blankToNull, z.string().uuid('Choose a trip on this booking').nullable().optional()),
+  document_type: z.enum(UPLOADABLE_DOCUMENT_TYPES, { message: 'Choose Proof of Delivery, Proof of Pickup, Vehicle Registration, Insurance or Other' }),
   other_label:   z.preprocess(blankToNull, z.string().trim().max(OTHER_LABEL_MAX, `Keep the document type to ${OTHER_LABEL_MAX} characters`).nullable().optional()),
   notes:         z.string().trim().max(500).optional().nullable(),
 }).superRefine((v, ctx) => {
@@ -33,6 +35,9 @@ export const uploadStaffDocumentsSchema = z.object({
   }
   if (v.destination_id && v.document_type !== 'proof_of_delivery') {
     ctx.addIssue({ code: 'custom', path: ['destination_id'], message: 'Only a Proof of Delivery is filed on a drop-off' })
+  }
+  if (v.trip_id && v.document_type !== 'proof_of_pickup') {
+    ctx.addIssue({ code: 'custom', path: ['trip_id'], message: 'Only a Proof of Pickup is filed on a trip' })
   }
   if (v.document_type === 'other' && !v.other_label) {
     ctx.addIssue({ code: 'custom', path: ['other_label'], message: 'Type what kind of document this is' })

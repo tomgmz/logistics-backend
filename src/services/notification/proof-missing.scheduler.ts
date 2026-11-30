@@ -4,7 +4,8 @@ import { notifyStage } from './notification.service.js'
 import { logSystem, logSystemError } from '../../lib/log-system.js'
 
 /**
- * Proof missing (2026-11-27): a drop-off recorded delivered without a photo
+ * Proof missing (2026-11-27; pickups too since 2026-12-01: a run loaded
+ * without a photo needs a Proof of Pickup, the signed loading slip): a drop-off recorded delivered without a photo
  * (the office's "Complete for the driver" when the driver's phone was stolen,
  * dead or lost) has nothing the client can see. It stays "Proof missing" until
  * staff upload a Proof of Delivery for it (the signed delivery receipt that
@@ -56,25 +57,38 @@ export async function runProofMissingTick(now = Date.now()): Promise<Record<stri
   const morning = officeMorning(now)
   if (morning == null) return counts
 
-  const rows = await ProofModel.findProofMissingForReminder(new Date(phMidnight(now)))
-  const byBooking = new Map<string, ProofModel.ProofReminderRow[]>()
-  for (const r of rows) {
-    const list = byBooking.get(r.booking_id)
-    if (list) list.push(r)
-    else byBooking.set(r.booking_id, [r])
+  const before = new Date(phMidnight(now))
+  const [drops, pickups] = await Promise.all([
+    ProofModel.findProofMissingForReminder(before),
+    ProofModel.findPickupProofMissingForReminder(before),
+  ])
+  // One notice per booking, naming its drop-offs and its pickups (2026-12-01).
+  const byBooking = new Map<string, { drops: ProofModel.ProofReminderRow[]; pickups: ProofModel.PickupReminderRow[] }>()
+  const entry = (id: string) => {
+    let e = byBooking.get(id)
+    if (!e) { e = { drops: [], pickups: [] }; byBooking.set(id, e) }
+    return e
   }
+  for (const r of drops)   entry(r.booking_id).drops.push(r)
+  for (const r of pickups) entry(r.booking_id).pickups.push(r)
   counts.bookings = byBooking.size
 
+  const since = (iso: string | null) => !!iso && Date.parse(iso) >= morning
   for (const [bookingId, list] of byBooking) {
     try {
-      // Already reminded this morning (any of its drop-offs): wait for tomorrow.
-      if (list.some((r) => r.proof_reminded_at && Date.parse(r.proof_reminded_at) >= morning)) continue
-      // Claim it first, so a second server in the same tick sends nothing.
-      const claimed = await ProofModel.stampProofReminded(list.map((r) => r.destination_id), new Date(now), new Date(morning))
-      if (claimed === 0) continue
+      // Already reminded this morning (any of its drop-offs or pickups): wait for tomorrow.
+      if (list.drops.some((r) => since(r.proof_reminded_at)) || list.pickups.some((r) => since(r.pickup_proof_reminded_at))) continue
+      // Claim it first, so a second server in the same tick sends nothing. The
+      // drop-offs are the lock when there are any; the pickups otherwise. Both
+      // are stamped, so tomorrow's check sees either.
+      const at = new Date(now), from = new Date(morning)
+      const claimedDrops   = await ProofModel.stampProofReminded(list.drops.map((r) => r.destination_id), at, from)
+      if (list.drops.length > 0 && claimedDrops === 0) continue
+      const claimedPickups = await ProofModel.stampPickupProofReminded(list.pickups.map((r) => r.trip_id), at, from)
+      if (list.drops.length === 0 && claimedPickups === 0) continue
       const booking = await BookingModel.findById(bookingId)
       if (!booking) continue
-      await notifyStage('proof_missing_staff', booking, { dropoffCount: list.length })
+      await notifyStage('proof_missing_staff', booking, { dropoffCount: list.drops.length, pickupCount: list.pickups.length })
       counts.reminded++
     } catch (err) {
       console.error('[proof-missing] reminder failed for booking', bookingId, err)

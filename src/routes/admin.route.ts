@@ -187,6 +187,7 @@ router.patch('/assignments/:bookingId/status', authenticate, isOperations, lockG
 // the system, not merely their own. isCrewRelease is the crewing audience
 // (admin, IT, fleet, GM, operations) and nobody else.
 router.get('/assignments/:bookingId/trips',  authenticate, isCrewRelease, TripController.getTrips)
+router.get('/assignments/:bookingId/pickup-proof', authenticate, isCrewRelease, DocumentsController.listBookingPickups)
 // Each drop-off's proof state ("Proof missing" / "Proof in review") for the stop card.
 router.get('/assignments/:bookingId/dropoff-proof', authenticate, isCrewRelease, DocumentsController.listBookingDropoffs)
 router.put('/assignments/:bookingId/trips',  authenticate, isCrewRelease, lockGuard('booking', fromParam('bookingId')), validate(setTripPlanSchema), TripController.setTripPlan)
@@ -431,6 +432,7 @@ router.get('/it-dashboard/activities', authenticate, isItAdmin, ItDashboardContr
 // analytics. Counts and short reference lists only.
 router.get('/dashboard', authenticate, authorize('admin', 'it_admin', 'general_manager', 'operations_manager', 'fleet_manager'), StaffDashboardController.getSummary)
 
+router.get('/documents/bookings/:bookingId/pickups', authenticate, isDocuments, DocumentsController.listBookingPickups)
 // Document Management — a library over every stored file, plus paperwork staff
 // attach to a booking. Derived files (proof photos, client attachments, fleet
 // receipts) are read-only; only staff uploads are reviewed or archived.

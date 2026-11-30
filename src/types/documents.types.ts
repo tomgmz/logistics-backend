@@ -12,7 +12,9 @@
 /**
  * Paperwork staff can attach (the `documents.document_type` whitelist), in the
  * order the upload form lists them. A Contract belongs to a client, not a
- * booking, and is staff only. Proof of Delivery and Other go on a booking;
+ * booking, and is staff only. Proof of Delivery, Proof of Pickup (2026-12-01:
+ * the signed loading slip for a run the office loaded without a photo) and
+ * Other go on a booking;
  * Other carries the type the uploader typed in (other_label) and is staff only.
  * Vehicle Registration and Insurance go on a vehicle (its Fleet folder); Other
  * may go on a vehicle too (2026-11-08).
@@ -20,6 +22,7 @@
 export const STAFF_DOCUMENT_TYPES = [
   'contract',
   'proof_of_delivery',
+  'proof_of_pickup',
   'vehicle_registration',
   'vehicle_insurance',
   'other',
@@ -35,10 +38,10 @@ export const VEHICLE_DOCUMENT_TYPES = ['vehicle_registration', 'vehicle_insuranc
  * staff uploads without a second person; the uploader confirms a Proof of
  * Delivery on the form before it reaches the client.
  */
-export const UPLOADABLE_DOCUMENT_TYPES = ['proof_of_delivery', 'vehicle_registration', 'vehicle_insurance', 'other'] as const satisfies readonly StaffDocumentType[]
+export const UPLOADABLE_DOCUMENT_TYPES = ['proof_of_delivery', 'proof_of_pickup', 'vehicle_registration', 'vehicle_insurance', 'other'] as const satisfies readonly StaffDocumentType[]
 export type UploadableDocumentType = (typeof UPLOADABLE_DOCUMENT_TYPES)[number]
 /** What can be filed on a booking. */
-export const BOOKING_DOCUMENT_TYPES = ['proof_of_delivery', 'other'] as const satisfies readonly StaffDocumentType[]
+export const BOOKING_DOCUMENT_TYPES = ['proof_of_delivery', 'proof_of_pickup', 'other'] as const satisfies readonly StaffDocumentType[]
 
 /**
  * How much of the library a caller may see. The Fleet Manager sees only the
@@ -79,6 +82,7 @@ export const CLIENT_VISIBLE_DOCUMENT_TYPES: readonly LibraryDocumentType[] = [
   'pickup_proof',
   'delivery_proof',
   'proof_of_delivery',
+  'proof_of_pickup',
 ]
 
 /** The client-safe projection of a library row: no staff names, notes or override reasons. */

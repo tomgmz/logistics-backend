@@ -20,6 +20,7 @@ const OUT_OF_SCOPE = 'You can only work with vehicle documents.'
 const TYPE_WORDS: Record<StaffDocumentType, string> = {
   contract:             'Contract',
   proof_of_delivery:    'Proof of Delivery',
+  proof_of_pickup:      'Proof of Pickup',
   vehicle_registration: 'Vehicle Registration',
   vehicle_insurance:    'Insurance',
   other:                'Other',
@@ -66,6 +67,11 @@ export function listBookingDropoffs(bookingId: string) {
   return ProofModel.findDropoffProof(bookingId)
 }
 
+/** A booking's runs with their pickup proof state, for a Proof of Pickup's Trip choice (2026-12-01). */
+export function listBookingPickups(bookingId: string) {
+  return ProofModel.findPickupProof(bookingId)
+}
+
 export function listOtherLabels(target: 'booking' | 'vehicle') {
   return DocumentsModel.findOtherLabels(target)
 }
@@ -91,7 +97,7 @@ async function uploadOne(file: Express.Multer.File, folder: string, displayName:
 }
 
 /**
- * Staff paperwork. Proof of Delivery and Other go on a booking (Other with the
+ * Staff paperwork. Proof of Delivery, Proof of Pickup and Other go on a booking (Other with the
  * type the uploader typed in); vehicle papers (and Other) on a vehicle. A
  * same-named file is numbered and the same file already there is refused
  * (lib/booking-files.ts). Contract is no longer uploaded and nothing waits for
@@ -102,6 +108,8 @@ export async function uploadStaffDocuments(input: {
   truckId:      string | null
   /** The drop-off a Proof of Delivery proves; on a one-drop-off booking it is filled in. */
   destinationId?: string | null
+  /** The run whose pickup a Proof of Pickup proves; on a one-run booking it is filled in. */
+  tripId?:      string | null
   documentType: UploadableDocumentType
   otherLabel:   string | null
   notes:        string | null
@@ -157,6 +165,22 @@ export async function uploadStaffDocuments(input: {
     throw badRequest('Only a Proof of Delivery is filed on a drop-off.')
   }
 
+  // Which run's pickup a Proof of Pickup proves: it clears that pickup's
+  // "Proof missing" (2026-12-01). A booking with one run needs no choice.
+  let tripId: string | null = null
+  if (input.documentType === 'proof_of_pickup' && target.booking_id) {
+    if (input.tripId) {
+      if (!(await ProofModel.tripOnBooking(input.tripId, target.booking_id))) {
+        throw badRequest('That trip is not on this booking.')
+      }
+      tripId = input.tripId
+    } else {
+      tripId = await ProofModel.findOnlyTrip(target.booking_id)
+    }
+  } else if (input.tripId) {
+    throw badRequest('Only a Proof of Pickup is filed on a trip.')
+  }
+
   let plan: { displayName: string }[]
   try {
     plan = await planBookingUploads(input.files, existing.map((e) => ({ name: e.name, ref: isFileRef(e.url) ? e.url : null })))
@@ -177,6 +201,7 @@ export async function uploadStaffDocuments(input: {
     client_id:     target.client_id,
     truck_id:      target.truck_id,
     destination_id: destinationId,
+    trip_id:       tripId,
     document_type: input.documentType,
     other_label:   otherLabel,
     file_url:      u.url,
@@ -193,7 +218,7 @@ export async function uploadStaffDocuments(input: {
   logEvent({
     log_type:    'document_activity',
     action:      'document_uploaded',
-    description: `${ids.length} ${otherLabel ? `Other (${otherLabel})` : TYPE_WORDS[input.documentType]} document(s) attached to ${target.label}${destinationId ? ' (for one drop-off)' : ''}: ${input.files.map((f) => f.originalname).join(', ')}`,
+    description: `${ids.length} ${otherLabel ? `Other (${otherLabel})` : TYPE_WORDS[input.documentType]} document(s) attached to ${target.label}${destinationId ? ' (for one drop-off)' : tripId ? ' (for one pickup)' : ''}: ${input.files.map((f) => f.originalname).join(', ')}`,
   })
 
   return { document_ids: ids, needs_review: false }

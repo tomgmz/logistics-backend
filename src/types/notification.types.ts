@@ -53,7 +53,7 @@ export type NotificationType =
   | 'booking.late_start_driver'    // still Assigned 15 min after the call time -> assigned driver(s), once
   | 'booking.late_start_staff'     // ... -> ops + admin, then every 30 min until it starts
   | 'booking.driver_unfit_staff'   // BLOWBAGETS Self "not fit" at Start Navigation -> ops
-  | 'booking.proof_missing_staff'  // drop-off delivered without a photo, no approved Proof of Delivery -> ops + admin each office morning
+  | 'booking.proof_missing_staff'  // drop-off delivered / pickup loaded without a photo, no Proof of Delivery / Pickup -> ops + admin each office morning
   | 'booking.crew_replaced_off'    // office replaced the crew on the road -> the driver taken off
   | 'booking.crew_replaced_on'     // ... -> the crew now on it (continue where it stopped)
   | 'booking.crew_replaced_client' // ... -> client

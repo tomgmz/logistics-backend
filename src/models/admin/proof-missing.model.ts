@@ -110,3 +110,98 @@ export async function stampProofReminded(destinationIds: string[], at: Date, sin
   )
   return rowCount ?? 0
 }
+
+/* ── Pickup (2026-12-01) ───────────────────────────────────────────────────
+ * The same rule for a run's loading: a run recorded loaded without a photo
+ * (the office's "Complete for the driver", or a driver's photo that never
+ * arrived) and no Proof of Pickup linked to it (non-archived, approved) is
+ * "Proof missing". Worked out from the rows every time, never stored.
+ */
+
+export type PickupProofState = 'missing' | null
+
+export interface PickupProofRow {
+  trip_id:     string
+  trip_number: number
+  /** True when the run has been loaded (picked up), with or without a photo. */
+  picked_up:   boolean
+  proof_state: PickupProofState
+}
+
+const POP_SQL = `
+  EXISTS (SELECT 1 FROM documents d
+           WHERE d.trip_id = t.trip_id
+             AND d.document_type = 'proof_of_pickup'
+             AND d.archived_at IS NULL
+             AND d.status = 'approved')`
+
+/** Every run of one booking (cancelled ones left out), in order, with its pickup proof state. */
+export async function findPickupProof(bookingId: string): Promise<PickupProofRow[]> {
+  const { rows } = await pool.query<{ trip_id: string; trip_number: number; picked_up: boolean; no_photo: boolean; has_pop: boolean }>(
+    `SELECT t.trip_id, t.trip_number,
+            t.pickup_proof_at IS NOT NULL                                      AS picked_up,
+            (t.pickup_proof_at IS NOT NULL AND t.pickup_proof_photo_url IS NULL) AS no_photo,
+            ${POP_SQL}                                                         AS has_pop
+       FROM booking_trips t
+      WHERE t.booking_id = $1::uuid AND t.status <> 'cancelled'
+      ORDER BY t.trip_number ASC`,
+    [bookingId],
+  )
+  return rows.map(({ no_photo, has_pop, ...r }) => ({
+    ...r,
+    proof_state: no_photo && !has_pop ? 'missing' : null,
+  }))
+}
+
+/** The one (not cancelled) run of a booking, or null when it has none or several. */
+export async function findOnlyTrip(bookingId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ trip_id: string }>(
+    `SELECT trip_id FROM booking_trips WHERE booking_id = $1::uuid AND status <> 'cancelled' LIMIT 2`,
+    [bookingId],
+  )
+  return rows.length === 1 ? rows[0].trip_id : null
+}
+
+export async function tripOnBooking(tripId: string, bookingId: string): Promise<boolean> {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM booking_trips WHERE trip_id = $1::uuid AND booking_id = $2::uuid AND status <> 'cancelled'`,
+    [tripId, bookingId],
+  )
+  return rows.length > 0
+}
+
+export interface PickupReminderRow {
+  booking_id:               string
+  trip_id:                  string
+  pickup_proof_reminded_at: string | null
+}
+
+/** Runs whose pickup still has no proof, loaded before `loadedBefore` (start of today in Manila). */
+export async function findPickupProofMissingForReminder(loadedBefore: Date): Promise<PickupReminderRow[]> {
+  const { rows } = await pool.query<PickupReminderRow>(
+    `SELECT t.booking_id, t.trip_id, t.pickup_proof_reminded_at
+       FROM booking_trips t
+       JOIN bookings b ON b.booking_id = t.booking_id
+      WHERE b.status NOT IN ('cancelled')
+        AND t.status <> 'cancelled'
+        AND t.pickup_proof_at IS NOT NULL
+        AND t.pickup_proof_photo_url IS NULL
+        AND t.pickup_proof_at < $1
+        AND NOT ${POP_SQL}`,
+    [loadedBefore.toISOString()],
+  )
+  return rows
+}
+
+/** Stamp the pickup reminder, only where nobody stamped it since `since`. */
+export async function stampPickupProofReminded(tripIds: string[], at: Date, since: Date): Promise<number> {
+  if (tripIds.length === 0) return 0
+  const { rowCount } = await pool.query(
+    `UPDATE booking_trips
+        SET pickup_proof_reminded_at = $2
+      WHERE trip_id = ANY($1::uuid[])
+        AND (pickup_proof_reminded_at IS NULL OR pickup_proof_reminded_at < $3)`,
+    [tripIds, at.toISOString(), since.toISOString()],
+  )
+  return rowCount ?? 0
+}

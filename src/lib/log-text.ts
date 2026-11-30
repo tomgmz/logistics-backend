@@ -37,6 +37,7 @@ const ROLE_LABEL: Record<string, string> = {
 const CODE_WORDS: Record<string, string> = {
   under_maintenance: 'Under Maintenance',
   proof_of_delivery: 'Proof of Delivery',
+  proof_of_pickup:   'Proof of Pickup',
   in_use:            'In Use',
   in_transit:        'In Transit',
   recheck_due:       'Re-check Due',
