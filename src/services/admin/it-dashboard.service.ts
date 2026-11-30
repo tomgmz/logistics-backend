@@ -3,6 +3,10 @@ import * as M from '../../models/admin/it-dashboard.model.js'
 import { getActiveStandinId } from '../../lib/it-standin.js'
 import {
   AccountsSection,
+  AttentionAccount,
+  ItAccountsOverview,
+  ManagedRoleCounts,
+  ManagedStaffRole,
   HealthPart,
   HealthState,
   TrafficPoint,
@@ -656,6 +660,91 @@ export async function getSummary(): Promise<ItDashboardSummary> {
     services:     svc,
     security:     sec,
     accounts:     acc,
+  }
+}
+
+// ── User Management overview (2026-12-01) ───────────────────────────────────
+//
+// The IT Administrator's dashboard shows only their own module (user
+// 2026-12-01: "just the overview of his own module and the handover"), the
+// same idea as Okta's admin Overview and Microsoft 365's admin home: how many
+// accounts, which are locked, waiting on a password reset, or never used.
+
+const MANAGED_ROLES: ManagedStaffRole[] = ['admin', 'general_manager', 'operations_manager', 'fleet_manager']
+const ATTENTION_LIMIT = 8
+const RECENT_LIMIT    = 5
+
+const isManaged = (role: string): role is ManagedStaffRole =>
+  (MANAGED_ROLES as string[]).includes(role)
+
+export async function getAccountsOverview(): Promise<ItAccountsOverview> {
+  const now = Date.now()
+  const [users, resets_waiting] = await Promise.all([
+    M.allUsers(),
+    // What the IT Administrator's reset queue lists as still to send.
+    M.countResetRequests((q) => q
+      .eq('handler_group', 'it_admin')
+      .eq('delivery_method', 'link')
+      .in('status', ['pending', 'expired'])),
+  ])
+
+  const staff = users.filter((u) => isManaged(u.role) && u.status !== 'archived')
+  const lockedNow = (u: M.UserRow) =>
+    u.status === 'permanently_locked' ||
+    (u.locked_until !== null && Date.parse(utc(u.locked_until)!) > now)
+
+  const by_role: ManagedRoleCounts[] = MANAGED_ROLES.map((role) => {
+    const rows = staff.filter((u) => u.role === role)
+    return {
+      role,
+      active:      rows.filter((u) => u.status === 'active' && !lockedNow(u)).length,
+      deactivated: rows.filter((u) => u.status === 'deactivated' || u.status === 'inactive').length,
+      locked:      rows.filter(lockedNow).length,
+      total:       rows.length,
+    }
+  })
+
+  const dormantBefore = now - DORMANT_DAYS * DAY
+  const attentionAll: AttentionAccount[] = []
+  for (const u of staff) {
+    const base = { user_id: u.user_id, name: fullName(u), email: u.email, role: u.role as ManagedStaffRole }
+    if (u.status === 'permanently_locked') {
+      attentionAll.push({ ...base, reason: 'locked', since: null })
+    } else if (lockedNow(u)) {
+      attentionAll.push({ ...base, reason: 'temporarily_locked', since: utc(u.locked_until) })
+    } else if (u.status === 'active' && !u.last_login_at) {
+      attentionAll.push({ ...base, reason: 'never_signed_in', since: utc(u.created_at) })
+    } else if (u.status === 'active' && u.last_login_at && Date.parse(utc(u.last_login_at)!) < dormantBefore) {
+      attentionAll.push({ ...base, reason: 'dormant', since: utc(u.last_login_at) })
+    }
+  }
+  const order: Record<AttentionAccount['reason'], number> = {
+    locked: 0, temporarily_locked: 1, never_signed_in: 2, dormant: 3,
+  }
+  attentionAll.sort((a, b) => order[a.reason] - order[b.reason] || a.name.localeCompare(b.name))
+
+  const recent = [...staff]
+    .filter((u) => u.created_at)
+    .sort((a, b) => Date.parse(utc(b.created_at)!) - Date.parse(utc(a.created_at)!))
+    .slice(0, RECENT_LIMIT)
+    .map((u) => ({ ...toStaff(u), role: u.role as ManagedStaffRole }))
+
+  return {
+    generated_at: iso(now),
+    totals: {
+      accounts:        staff.length,
+      active:          by_role.reduce((n, r) => n + r.active, 0),
+      deactivated:     by_role.reduce((n, r) => n + r.deactivated, 0),
+      locked:          by_role.reduce((n, r) => n + r.locked, 0),
+      resets_waiting,
+      never_signed_in: attentionAll.filter((a) => a.reason === 'never_signed_in').length,
+      dormant:         attentionAll.filter((a) => a.reason === 'dormant').length,
+      dormant_days:    DORMANT_DAYS,
+    },
+    by_role,
+    attention:       attentionAll.slice(0, ATTENTION_LIMIT),
+    attention_total: attentionAll.length,
+    recent,
   }
 }
 

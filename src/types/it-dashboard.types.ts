@@ -226,3 +226,51 @@ export interface ItDashboardTrend {
   /** The same length of time just before the range, for the change badge. */
   previous_total: number
 }
+
+// ── User Management overview (IT Admin dashboard, 2026-12-01) ───────────────
+
+/** The staff roles the IT Administrator's User Management module manages. */
+export type ManagedStaffRole = 'admin' | 'general_manager' | 'operations_manager' | 'fleet_manager'
+
+export interface ManagedRoleCounts {
+  role:        ManagedStaffRole
+  active:      number
+  deactivated: number
+  /** Permanently locked, or inside a temporary lockout right now. */
+  locked:      number
+  /** Every current (not archived) account of the role. */
+  total:       number
+}
+
+export type AttentionReason = 'locked' | 'temporarily_locked' | 'never_signed_in' | 'dormant'
+
+export interface AttentionAccount {
+  user_id:       string
+  name:          string
+  email:         string
+  role:          ManagedStaffRole
+  reason:        AttentionReason
+  /** locked_until for a temporary lockout; else the last sign-in (dormant) or creation (never signed in). */
+  since:         string | null
+}
+
+export interface ItAccountsOverview {
+  generated_at: string
+  totals: {
+    accounts:        number
+    active:          number
+    deactivated:     number
+    locked:          number
+    /** Password reset requests waiting in the IT Administrator's queue. */
+    resets_waiting:  number
+    never_signed_in: number
+    dormant:         number
+    dormant_days:    number
+  }
+  by_role:   ManagedRoleCounts[]
+  /** Locked first, then never signed in, then dormant; at most ATTENTION_LIMIT. */
+  attention: AttentionAccount[]
+  attention_total: number
+  /** The newest accounts, newest first. */
+  recent:    (StaffAccount & { role: ManagedStaffRole })[]
+}

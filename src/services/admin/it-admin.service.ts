@@ -1,10 +1,11 @@
 import { supabase } from '../../lib/supabase.js'
 import * as ITAdminModel from '../../models/admin/it-admin.model.js'
-import { activateUserWithUnban, banArchivedAuthUser, deactivateUserWithBan } from './user-auth-status.service.js'
+import { activateUserWithUnban, banArchivedAuthUser, deactivateUserWithBan, signOutAndBan } from './user-auth-status.service.js'
+import { passwordMatches } from '../auth/auth.service.js'
 import * as WebauthnModel from '../../models/auth/webauthn.model.js'
 import { ITAdminHandover, ITAdminSuccessorInput, StartHandoverInput, UpdateITAdminInput } from '../../types/it-admin.types.js'
 import { logEvent } from '../../lib/log-event.js'
-import { formatManilaTimestamp, generateSecurePassword, sendItAdminTakeoverEmail, sendWelcomeEmail, TEMP_PASSWORD_TTL_DAYS } from '../../lib/mailer.js'
+import { formatManilaTimestamp, generateSecurePassword, sendItAdminRevokedEmail, sendItAdminTakeoverEmail, sendWelcomeEmail, TEMP_PASSWORD_TTL_DAYS } from '../../lib/mailer.js'
 import { logSystem } from '../../lib/log-system.js'
 import { deleteAuthUserSafely } from '../../lib/auth-helpers.js'
 import { invalidateUserPermissions } from '../../middlewares/moduleAccess.middleware.js'
@@ -454,6 +455,18 @@ export async function getHandoverStatus(actorId: string) {
     successor = data ?? null
   }
 
+  // The IT Administrator the handover is about, for the General Manager's
+  // Revoke / Restore (a revoked one is deactivated, not archived).
+  let outgoing: { user_id: string; email: string; first_name: string | null; last_name: string | null; status: string } | null = null
+  if (mine && isStandin) {
+    const { data } = await supabase
+      .from('users')
+      .select('user_id, email, first_name, last_name, status')
+      .eq('user_id', mine.outgoing_id)
+      .maybeSingle()
+    outgoing = data ?? null
+  }
+
   // Who takes (or took) over: the General Manager of the day.
   const standin = gm
     ? { user_id: gm.user_id, email: gm.email, first_name: gm.first_name, last_name: gm.last_name }
@@ -477,6 +490,10 @@ export async function getHandoverStatus(actorId: string) {
       standin_active: !!mine.standin_activated_at,
       /** Started by the General Manager because the IT Administrator could not be reached. */
       emergency:      isEmergency(mine),
+      /** General Manager only: the IT Administrator being replaced. */
+      outgoing,
+      /** The General Manager revoked them at once (suspended, can be restored until a replacement confirms). */
+      revoked:        !!mine.standin_activated_at && outgoing?.status === 'deactivated',
     },
   }
 }
@@ -665,6 +682,125 @@ export async function cancelHandover(actorId: string) {
         byOutgoing ? GM_DASHBOARD : '/it_admin/dashboard')
     }
   }
+}
+
+/**
+ * Immediate revocation (2026-12-01): the General Manager cuts the IT
+ * Administrator off NOW, e.g. on dismissal or a suspected compromised account.
+ * Google Workspace super admins and Microsoft Entra Global Admins can suspend
+ * each other instantly; NIST SP 800-53 PS-4 and ISO 27001 A.5.18 expect access
+ * removed at termination. The emergency takeover's 3-day wait stays for an IT
+ * Administrator who simply can't be reached.
+ *
+ * The General Manager confirms with their own password first, so a stolen
+ * General Manager session alone cannot lock the IT Administrator out. The IT
+ * Administrator is suspended (deactivated, not archived) so a mistake can be
+ * undone with restoreRevokedItAdmin; every Company Administrator is told.
+ */
+export async function revokeItAdminNow(input: { reason: string; password: string }, actorId: string) {
+  const gm = await findActiveGm()
+  if (!gm || gm.user_id !== actorId) throw coded('Only the General Manager can deactivate the IT Administrator.', 'NOT_GM')
+
+  if (!(await passwordMatches(gm.email, input.password))) {
+    logSystem({
+      log_level: 'warn', event_type: 'auth_event', source: 'it-admin.service',
+      message:   `Deactivate IT Administrator refused: wrong password for General Manager ${gm.email} (${gm.user_id})`,
+    })
+    throw coded('That password is not correct.', 'WRONG_PASSWORD')
+  }
+
+  // The IT Administrator to cut off: the one an open (not yet taken over)
+  // handover is about, or the seat holder.
+  const open = await ITAdminModel.findOpenHandover()
+  if (open?.standin_activated_at) {
+    throw coded('You already hold the IT Administrator role. There is nobody left to deactivate.', 'STANDIN_ACTIVE')
+  }
+  const target = open
+    ? (await supabase.from('users').select('user_id, email, first_name, last_name, status')
+        .eq('user_id', open.outgoing_id).maybeSingle()).data
+    : await ITAdminModel.findSeatForTakeover()
+  if (!target) {
+    throw coded('There is no IT Administrator to deactivate. Add the new IT Administrator instead.', 'SEAT_EMPTY')
+  }
+
+  let handover: ITAdminHandover | null
+  try {
+    handover = await ITAdminModel.revokeSeatNow(target.user_id, gm.user_id, input.reason)
+  } catch (err) {
+    const msg = (err as Error).message
+    if (msg === 'STANDIN_ACTIVE') throw coded('You already hold the IT Administrator role.', 'STANDIN_ACTIVE')
+    if (msg === 'HANDOVER_OPEN') throw rpcRefusal('HANDOVER_OPEN')!
+    throw err
+  }
+  if (!handover) throw coded('The IT Administrator changed meanwhile. Reload and try again.', 'SEAT_CHANGED')
+
+  // Signed out everywhere and login banned (staff sign in with a password only).
+  await signOutAndBan(target.user_id).catch((err) => logSystem({
+    log_level: 'error', event_type: 'auth_event', source: 'it-admin.service',
+    message:   `IT Administrator ${target.email} deactivated, but ending their sign-in failed: ${errorMessage(err)}`,
+  }))
+  invalidateStandinCache()
+  invalidateUserPermissions(target.user_id)
+  invalidateUserPermissions(gm.user_id)
+
+  logEvent({
+    user_id:     actorId,
+    log_type:    'user_management',
+    action:      'it_admin_deactivated_by_gm',
+    description: `General Manager ${personName(gm)} deactivated IT Administrator ${target.email} (${target.user_id}) immediately and now stands in as IT Administrator. Reason: ${input.reason}`,
+  })
+
+  void sendItAdminRevokedEmail({ to: target.email, firstName: target.first_name ?? null, gmName: personName(gm), reason: input.reason })
+    .catch((err: unknown) => logSystem({
+      log_level: 'error', event_type: 'auth_event', source: 'it-admin.service',
+      message:   `IT Administrator deactivated email failed for ${target.email}: ${errorMessage(err)}`,
+    }))
+  const admins = await notificationModel.resolveUserIdsByRoles(['admin']).catch(() => [] as string[])
+  void notifyHandover(admins, 'IT Administrator deactivated',
+    `${personName(gm)} (General Manager) deactivated ${personName(target)} (IT Administrator) and is standing in until a new IT Administrator starts. Reason: ${input.reason}`,
+    '/admin/dashboard')
+  return { handover }
+}
+
+/**
+ * Undo a revocation (2026-12-01): only while the General Manager still stands
+ * in and nobody has confirmed as the new IT Administrator. The suspended IT
+ * Administrator is reactivated as the seat holder, an unconfirmed replacement
+ * is archived, and the handover is cancelled. They sign in with their password.
+ */
+export async function restoreRevokedItAdmin(actorId: string) {
+  const gm = await findActiveGm()
+  if (!gm || gm.user_id !== actorId) throw coded('Only the General Manager can activate the IT Administrator.', 'NOT_GM')
+  const handover = await ITAdminModel.findOpenHandover()
+  const outgoing = handover?.standin_activated_at
+    ? (await supabase.from('users').select('user_id, email, first_name, last_name, status')
+        .eq('user_id', handover.outgoing_id).maybeSingle()).data
+    : null
+  if (!handover || !outgoing || outgoing.status !== 'deactivated') {
+    throw coded('There is no IT Administrator you deactivated to activate.', 'NOT_REVOKED')
+  }
+
+  // The replacement goes first: only one IT Administrator may be active.
+  if (handover.successor_id) await archiveUnconfirmedSuccessor(handover.successor_id, actorId)
+  await activateUserWithUnban(outgoing.user_id, 'it_admin', 'it_admin_activated', 'IT Administrator', actorId)
+  await ITAdminModel.updateHandover(handover.handover_id, { cancelled_at: new Date().toISOString() })
+  invalidateStandinCache()
+  invalidateUserPermissions(outgoing.user_id)
+  invalidateUserPermissions(gm.user_id)
+
+  logEvent({
+    user_id:     actorId,
+    log_type:    'user_management',
+    action:      'it_admin_activated_by_gm',
+    description: `General Manager ${personName(gm)} activated IT Administrator ${outgoing.email} (${outgoing.user_id}); they hold the role again`,
+  })
+  void notifyHandover([outgoing.user_id], 'Your IT Administrator account is active again',
+    `${personName(gm)} (General Manager) activated your account. Sign in with your password as before.`,
+    '/it_admin/dashboard')
+  const admins = await notificationModel.resolveUserIdsByRoles(['admin']).catch(() => [] as string[])
+  void notifyHandover(admins, 'IT Administrator activated',
+    `${personName(gm)} (General Manager) activated ${personName(outgoing)} as IT Administrator.`,
+    '/admin/dashboard')
 }
 
 async function archiveUnconfirmedSuccessor(successorId: string, actorId: string) {

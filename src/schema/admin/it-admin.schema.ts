@@ -28,6 +28,16 @@ export const startHandoverSchema = z.object({
   // day 30 (it-admin.service findActiveGm). An old client still sending one is ignored.
 })
 
+/** The General Manager revokes the IT Administrator at once, confirming with their own password (2026-12-01). */
+export const revokeItAdminSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, 'Give a reason of at least 10 characters — this goes on the audit record')
+    .max(500, 'Reason is too long'),
+  password: z.string().min(1, 'Enter your password').max(200, 'Password is too long'),
+})
+
 /** The General Manager asks to take over an IT Administrator who can't be reached (2026-11-27). */
 export const startTakeoverSchema = z.object({
   reason: z

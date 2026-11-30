@@ -786,6 +786,50 @@ If you do nothing, at that time the General Manager takes over the IT Administra
   })
 }
 
+export interface ItAdminRevokedEmailParams {
+  to:        string
+  firstName: string | null
+  gmName:    string
+  reason:    string
+}
+
+/**
+ * Sent to the IT Administrator when the General Manager revokes their access
+ * at once (2026-12-01). They have already been signed out, so this is how they
+ * learn why. Cannot be turned off.
+ */
+export async function sendItAdminRevokedEmail(params: ItAdminRevokedEmailParams): Promise<void> {
+  const { to, firstName, gmName, reason } = params
+  const name   = firstName ?? 'there'
+  const footer = 'This is a security notification about your IT Administrator account. It cannot be turned off.'
+  const html = layoutHtml({
+    label:     'IT Administrator Account Deactivated',
+    preheader: 'The General Manager deactivated your IT Administrator account.',
+    blocks: [
+      greeting(name),
+      para(`<strong>${esc(gmName)}</strong> (General Manager) deactivated your ${esc(APP_NAME)} IT Administrator account. You have been signed out and can no longer sign in.`),
+      quoted('Their reason', reason),
+      para(`Your account is deactivated, not deleted. If you think this is a mistake, contact the General Manager or ${supportLink()}.`),
+    ],
+    footer,
+  })
+  const text = layoutText(`
+Hi ${name},
+
+${gmName} (General Manager) deactivated your ${APP_NAME} IT Administrator account. You have been signed out and can no longer sign in.
+
+Their reason: ${reason}
+
+Your account is deactivated, not deleted. If you think this is a mistake, contact the General Manager or ${APP_SUPPORT_EMAIL}.`, footer)
+
+  await deliver({
+    subject: 'Your IT Administrator account was deactivated',
+    html, text,
+    to:   { email: to, name: firstName },
+    what: 'IT Administrator deactivated email',
+  })
+}
+
 // ── Company copy of every password reset / change ──────────────────────────
 //
 // Goes to the company mailbox so someone other than the (possibly compromised)

@@ -62,7 +62,12 @@ const HANDOVER_CONFLICTS = new Set([
   'NO_SUCCESSOR', 'SUCCESSOR_CONFIRMED', 'BAD_STANDIN', 'STANDIN_ACTIVE',
   // Emergency takeover by the General Manager (2026-11-27).
   'NOT_GM', 'SEAT_EMPTY', 'SEAT_TAKEN', 'SEAT_CHANGED', 'TAKEOVER_WAITING', 'NOT_OUTGOING',
+  // Immediate revocation (2026-12-01).
+  'NOT_REVOKED',
 ])
+
+/** Refusals that are the caller's input, not a conflict with the record. */
+const HANDOVER_BAD_INPUT = new Set(['WRONG_PASSWORD'])
 
 /** One handler shape for every handover step. The actor is always the caller. */
 function handoverStep(
@@ -77,7 +82,9 @@ function handoverStep(
       res.status(created ? 201 : 200).json({ status: 'success', message, data: data ?? null })
     } catch (err: any) {
       console.error('IT ADMIN HANDOVER ERROR:', err)
-      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409 : statusForError(err)
+      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409
+        : HANDOVER_BAD_INPUT.has(err?.code) ? 400
+        : statusForError(err)
       res.status(status).json({ status: 'error', code: err.code, message: err.message })
     }
   }
@@ -109,6 +116,14 @@ export const startTakeover = handoverStep(
   (req, actor) => ITAdminService.startEmergencyTakeover(req.body.reason, actor),
   'Takeover requested. The IT Administrator was emailed and can cancel it during the waiting period.',
   true,
+)
+export const revokeNow = handoverStep(
+  (req, actor) => ITAdminService.revokeItAdminNow({ reason: req.body.reason, password: req.body.password }, actor),
+  'IT Administrator deactivated. You now stand in as IT Administrator.',
+)
+export const restoreRevoked = handoverStep(
+  (_req, actor) => ITAdminService.restoreRevokedItAdmin(actor),
+  'IT Administrator activated. They hold the role again.',
 )
 export const addToEmptySeat = handoverStep(
   (req, actor) => ITAdminService.addItAdminToEmptySeat(req.body, actor),

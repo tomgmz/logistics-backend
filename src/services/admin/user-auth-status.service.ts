@@ -41,12 +41,25 @@ export type BanManagedUserRole =
  * Throws: a delete that leaves a usable login behind is not a delete.
  */
 export async function banArchivedAuthUser(userId: string) {
+  try {
+    await signOutAndBan(userId)
+  } catch (err) {
+    throw new Error(`User archived, but locking their login failed: ${(err as Error).message}`)
+  }
+}
+
+/**
+ * Sign out everywhere and ban the Supabase Auth login, for a status the caller
+ * has already written (e.g. the General Manager's immediate IT Administrator
+ * revocation, which deactivates inside its own transaction). Throws when the ban fails.
+ */
+export async function signOutAndBan(userId: string) {
   await signOutEverywhere(userId)
 
   const { error } = await supabase.auth.admin.updateUserById(userId, {
     ban_duration: BAN_DURATION,
   })
-  if (error) throw new Error(`User archived, but locking their login failed: ${error.message}`)
+  if (error) throw new Error(error.message)
 }
 
 /**

@@ -17,6 +17,17 @@ export async function getSummary(_req: Request, res: Response) {
   }
 }
 
+/** GET /admin/it-dashboard/accounts — the IT Administrator's User Management overview. */
+export async function getAccounts(_req: Request, res: Response) {
+  try {
+    const data = await ItDashboardService.getAccountsOverview()
+    res.status(200).json({ status: 'success', data })
+  } catch (err: any) {
+    console.error('[it-dashboard] accounts failed:', err?.message ?? err)
+    res.status(500).json({ status: 'error', message: 'Failed to load the dashboard' })
+  }
+}
+
 const RANGES = ['12m', '30d', '7d', '24h'] as const
 const LEVELS = ['critical', 'error', 'warn'] as const
 

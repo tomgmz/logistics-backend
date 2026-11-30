@@ -43,7 +43,6 @@ export type NotificationType =
   | 'booking.delivery_delayed'       // truck not at the pick-up by the pick-up time -> client
   | 'booking.dropoff_order_later'    // driver's new drop-off order moves a drop-off 30+ min later -> client
   | 'booking.delivery_delayed_staff' // ... -> ops + admin
-  | 'booking.crew_roles_swapped'     // office swapped main/second driver -> the crew
   | 'booking.breakdown_unhandled'    // driver-reported breakdown, no pause/dismissal after 15 min -> ops + admin
   | 'booking.late_confirmation'            // old main driver's late drop-off confirmation awaits Accept/Dismiss -> ops + admin
   | 'booking.late_confirmation_unhandled'  // still undecided, every 15 min -> ops + admin
@@ -173,7 +172,6 @@ export type NotificationStage =
   | 'pause_resume_declined'
   | 'delivery_delayed'
   | 'delivery_delayed_staff'
-  | 'crew_roles_swapped'
   | 'breakdown_unhandled'
   | 'late_confirmation'
   | 'late_confirmation_unhandled'

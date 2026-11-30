@@ -126,6 +126,23 @@ export const emergencyLimiter = rateLimit({
   message: limitMessage('Several alerts have already been sent from this device. If this is still an emergency, call dispatch directly.'),
 })
 
+/**
+ * A signed-in user re-entering their own password to confirm a high-risk action
+ * (the General Manager revoking the IT Administrator, 2026-12-01). Keyed per
+ * user, failures only: five wrong passwords in 15 minutes and the action waits,
+ * so a stolen session cannot guess its way through.
+ */
+export const stepUpLimiter = rateLimit({
+  handler: limitTripped('stepUpLimiter', 'error'),
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => 'step:' + (req.user?.sub ?? ipKeyGenerator(clientIp(req))),
+  message: limitMessage('Too many wrong passwords. Wait 15 minutes and try again.'),
+})
+
 export const authLimiter = rateLimit({
   handler: limitTripped('authLimiter', 'error'),
   windowMs: 15 * 60 * 1000,

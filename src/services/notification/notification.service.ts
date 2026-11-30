@@ -139,8 +139,6 @@ const STAGE_CONFIG: Record<NotificationStage, StageConfig> = {
   // accepts or dismisses it. Reminded every 15 min (late-confirmation.scheduler).
   late_confirmation:           { type: 'booking.late_confirmation',           roles: ['operations_manager'] },
   late_confirmation_unhandled: { type: 'booking.late_confirmation_unhandled', roles: ['operations_manager'] },
-  // The office swapped the main and second driver on the road (driving-shift.service).
-  crew_roles_swapped:     { type: 'booking.crew_roles_swapped',     audience: 'drivers' },
   // The driver set off. Ops sees it live on the board; the client is told.
   delivery_started:      { type: 'booking.delivery_started',      audience: 'client' },
   // One hour before the driver's call time (driver-call.scheduler.ts).
@@ -404,12 +402,6 @@ function copyFor(
         body:  `A late confirmation on booking ${label} has waited ${formatDuration(extra?.minutesLeft ?? 15)} for a decision. ` +
                'The delivery cannot finish until it is accepted, dismissed, or confirmed another way.',
       }
-    case 'crew_roles_swapped':
-      return {
-        title: 'Main and second driver swapped',
-        body:  `The office swapped the main and second driver on booking ${label}${reason ? `: ${reason}` : '.'} ` +
-               'The new main driver confirms the stops and photos from their phone from now on.',
-      }
     case 'delivery_delayed':
       return {
         title: 'Your truck is running late',
@@ -640,8 +632,6 @@ export interface NotifyExtra {
   minutesLeft?:   number
   /** The client's pick-up time ("8:00 AM"), next to the driver's call time. */
   pickupTimeLabel?: string
-  // proof_missing_staff: how many pickups (runs) still have no proof (2026-12-01).
-  pickupCount?:   number
   // For the pause-continuation stages: the day the delivery continues ("Oct 26, 2026").
   continuationDate?: string
   // pause_unresolved_gm: it is about a driver's unanswered "Ready to continue".
@@ -650,6 +640,8 @@ export interface NotifyExtra {
   repeat?: boolean
   // proof_missing_staff: how many drop-offs still have no proof.
   dropoffCount?:  number
+  // proof_missing_staff: how many pickups (runs) still have no proof (2026-12-01).
+  pickupCount?:   number
 }
 
 /**

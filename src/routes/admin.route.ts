@@ -3,6 +3,7 @@ import { Router } from 'express'
 import { validate }                  from '../middlewares/validate.middleware.js'
 import { lockGuard, fromParam }      from '../lib/record-lock.js'
 import { authenticate, authorize }   from '../middlewares/auth.middleware.js'
+import { stepUpLimiter }              from '../middlewares/rateLimit.middleware.js'
 import { createAdminSchema, updateAdminSchema }                       from '../schema/admin/admin.schema.js'
 import { createClientSchema, updateClientSchema }                     from '../schema/admin/client.schema.js'
 import { createDriverSchema, updateDriverSchema }                     from '../schema/admin/driver.schema.js'
@@ -11,7 +12,7 @@ import { createTruckModelSchema, updateTruckModelSchema }             from '../s
 import { createGeneralManagerSchema, updateGeneralManagerSchema }     from '../schema/admin/general_manager.schema.js'
 import { createFleetAdminSchema, updateFleetAdminSchema }             from '../schema/admin/admin_roles.schema.js'
 import { createOperationsAdminSchema, updateOperationsAdminSchema }   from '../schema/admin/admin_roles.schema.js'
-import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema } from '../schema/admin/it-admin.schema.js'
+import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema, revokeItAdminSchema } from '../schema/admin/it-admin.schema.js'
 import { assignBookingSchema, replaceCrewSchema, updateDeliveryStatusSchema, officeStepSchema, officeIncidentSchema, lateAcceptSchema, lateDismissSchema } from '../schema/admin/assignment.schema.js'
 import * as OfficeProgressController from '../controllers/admin/office-progress.controller.js'
 import * as AdminController           from '../controllers/admin/admin.controller.js'
@@ -43,8 +44,6 @@ import { replacePermissionsSchema } from '../schema/admin/permissions.schema.js'
 import { uploadSingle }    from '../middlewares/upload.middleware.js'
 import * as UploadController from '../controllers/admin/uploadImage.controller.js'
 import * as DriverOCRController from '../controllers/admin/driver-ocr.controller.js'
-import * as DrivingShiftController from '../controllers/driver/driving-shift.controller.js'
-import { swapDriversSchema } from '../schema/driver/driving-shift.schema.js'
 import {
   createHandlingCodeSchema, updateHandlingCodeSchema,
   createCommoditySchema,    updateCommoditySchema,
@@ -187,15 +186,13 @@ router.patch('/assignments/:bookingId/status', authenticate, isOperations, lockG
 // the system, not merely their own. isCrewRelease is the crewing audience
 // (admin, IT, fleet, GM, operations) and nobody else.
 router.get('/assignments/:bookingId/trips',  authenticate, isCrewRelease, TripController.getTrips)
-router.get('/assignments/:bookingId/pickup-proof', authenticate, isCrewRelease, DocumentsController.listBookingPickups)
 // Each drop-off's proof state ("Proof missing" / "Proof in review") for the stop card.
 router.get('/assignments/:bookingId/dropoff-proof', authenticate, isCrewRelease, DocumentsController.listBookingDropoffs)
+router.get('/assignments/:bookingId/pickup-proof', authenticate, isCrewRelease, DocumentsController.listBookingPickups)
 router.put('/assignments/:bookingId/trips',  authenticate, isCrewRelease, lockGuard('booking', fromParam('bookingId')), validate(setTripPlanSchema), TripController.setTripPlan)
 // When the driver should start so the truck is at the pickup point by the
 // client's pick-up time. Required, never the client's own time. Guidance only;
 // the driver can still start earlier. Reminded an hour ahead.
-// The check = drive time from the parking at that call time (a warning only).
-router.get('/assignments/:bookingId/driver-call-check', authenticate, isCallTimeDesk, TripController.checkDriverCall)
 router.put('/assignments/:bookingId/driver-call-time', authenticate, isCallTimeDesk, requireModuleFlag('booking-management', 'can_edit'),
   lockGuard('booking', fromParam('bookingId')), validate(driverCallTimeSchema), TripController.setDriverCallTime)
 
@@ -224,11 +221,6 @@ router.patch('/assignments/:bookingId/resume-request/decline', authenticate, isP
 // while the delivery is paused; the booking stays in transit and keeps its
 // record. Same desk and rights as ending a pause.
 router.get('/assignments/:bookingId/replacements', authenticate, isCrewRelease, AssignmentController.listCrewReplacements)
-// Who drove when; and swapping the main and second driver on the road (the main
-// driver's phone is dead). Same desk and rights as a crew replacement.
-router.get('/assignments/:bookingId/driving-shifts', authenticate, isCrewRelease, DrivingShiftController.getShifts)
-router.post('/assignments/:bookingId/swap-drivers', authenticate, isPauseDesk, requireModuleFlag('booking-management', 'can_edit'),
-  lockGuard('booking', fromParam('bookingId')), validate(swapDriversSchema), DrivingShiftController.staffSwapCrewRoles)
 router.post('/assignments/:bookingId/replace-crew', authenticate, isPauseDesk, requireModuleFlag('booking-management', 'can_edit'),
   lockGuard('booking', fromParam('bookingId')), validate(replaceCrewSchema), AssignmentController.replaceCrew)
 
@@ -366,6 +358,12 @@ router.post('/it-admins/handover/cancel',          authenticate, isHandoverHandl
 // caller is the active General Manager.
 router.post('/it-admins/handover/takeover',        authenticate, isGm, validate(startTakeoverSchema), ITAdminController.startTakeover)
 router.post('/it-admins/handover/empty-seat',      authenticate, isGm, validate(itAdminSuccessorSchema), ITAdminController.addToEmptySeat)
+// Immediate revocation (2026-12-01): dismissal or a suspected compromised
+// account. The General Manager re-enters their password (stepUpLimiter caps the
+// guesses); the IT Administrator is suspended at once and the General Manager
+// stands in. Restore undoes it while nobody has confirmed as the new one.
+router.post('/it-admins/handover/revoke',          authenticate, isGm, stepUpLimiter, validate(revokeItAdminSchema), ITAdminController.revokeNow)
+router.post('/it-admins/handover/restore',         authenticate, isGm, ITAdminController.restoreRevoked)
 // No stand-in to name since 2026-11-27: the General Manager takes over on day 30.
 router.get('/it-admins/:id',    authenticate, isItAdmin, ITAdminController.getITAdminById)
 router.patch('/it-admins/:id',  authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(updateITAdminSchema), ITAdminController.updateITAdmin)
@@ -425,6 +423,7 @@ router.patch('/system-log-issues/:id',  authenticate, isItAdmin, SystemLogContro
 // in one read. IT Admin only, for the same reason as the system logs above.
 router.get('/it-dashboard', authenticate, isItAdmin, ItDashboardController.getSummary)
 router.get('/it-dashboard/trend', authenticate, isItAdmin, ItDashboardController.getTrend)
+router.get('/it-dashboard/accounts',   authenticate, isItAdmin, ItDashboardController.getAccounts)
 router.get('/it-dashboard/logistics',  authenticate, isItAdmin, ItDashboardController.getLogistics)
 router.get('/it-dashboard/activities', authenticate, isItAdmin, ItDashboardController.getActivities)
 
@@ -432,7 +431,6 @@ router.get('/it-dashboard/activities', authenticate, isItAdmin, ItDashboardContr
 // analytics. Counts and short reference lists only.
 router.get('/dashboard', authenticate, authorize('admin', 'it_admin', 'general_manager', 'operations_manager', 'fleet_manager'), StaffDashboardController.getSummary)
 
-router.get('/documents/bookings/:bookingId/pickups', authenticate, isDocuments, DocumentsController.listBookingPickups)
 // Document Management — a library over every stored file, plus paperwork staff
 // attach to a booking. Derived files (proof photos, client attachments, fleet
 // receipts) are read-only; only staff uploads are reviewed or archived.
@@ -442,6 +440,7 @@ router.get('/documents',                authenticate, isDocuments, DocumentsCont
 router.get('/documents/export',         authenticate, isDocuments, requireModuleFlag('document-management', 'can_export'), DocumentsController.exportDocuments)
 router.get('/documents/bookings',       authenticate, isDocuments, DocumentsController.searchBookings)
 router.get('/documents/bookings/:bookingId/dropoffs', authenticate, isDocuments, DocumentsController.listBookingDropoffs)
+router.get('/documents/bookings/:bookingId/pickups', authenticate, isDocuments, DocumentsController.listBookingPickups)
 router.get('/documents/vehicles',       authenticate, isDocuments, DocumentsController.searchVehicles)
 router.get('/documents/other-labels',   authenticate, isDocuments, DocumentsController.listOtherLabels)
 router.get('/documents/folders',        authenticate, isDocuments, DocumentsController.listFolders)

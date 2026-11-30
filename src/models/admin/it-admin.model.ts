@@ -205,4 +205,73 @@ async function startEmergencyHandover(outgoingId: string, gmId: string, reason: 
   }
 }
 
-export { findAll, findById, findActive, findSeatHolders, findOpenHandover, findConfirmedButOpen, updateHandover, create, update, remove, findSeatForTakeover, startEmergencyHandover }
+/**
+ * The General Manager revokes the IT Administrator NOW (2026-12-01): no
+ * waiting period. In one transaction the IT Administrator's account is
+ * deactivated (suspended, not archived, so it can be restored) and the General
+ * Manager becomes the active stand-in.
+ *
+ * - A handover already open on that IT Administrator (their own resignation,
+ *   or an emergency takeover still in its waiting period) is taken over at
+ *   once: same row, stand-in activated now. Its successor, if any, stays.
+ * - Otherwise a new handover row is opened, already taken over.
+ *
+ * Returns the outgoing IT Administrator's id and the handover, or null when the
+ * IT Administrator changed meanwhile. Throws STANDIN_ACTIVE when the General
+ * Manager already holds the role.
+ */
+async function revokeSeatNow(expectedOutgoingId: string, gmId: string, reason: string) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const open = await client.query<ITAdminHandover>(
+      `SELECT * FROM it_admin_handovers WHERE ended_at IS NULL AND cancelled_at IS NULL FOR UPDATE`,
+    )
+    let handover: ITAdminHandover
+    if ((open.rowCount ?? 0) > 0) {
+      const h = open.rows[0]
+      if (h.standin_activated_at) { await client.query('ROLLBACK'); throw new Error('STANDIN_ACTIVE') }
+      if (h.outgoing_id !== expectedOutgoingId) { await client.query('ROLLBACK'); return null }
+      const updated = await client.query<ITAdminHandover>(
+        `UPDATE it_admin_handovers
+            SET standin_id = $2, standin_named_at = now(), standin_activated_at = now(), render_due_at = now()
+          WHERE handover_id = $1
+          RETURNING *`,
+        [h.handover_id, gmId],
+      )
+      handover = updated.rows[0]
+    } else {
+      const seat = await client.query(
+        `SELECT 1 FROM users
+          WHERE user_id = $1 AND role = 'it_admin' AND status <> 'archived' AND render_ends_at IS NULL
+          FOR UPDATE`,
+        [expectedOutgoingId],
+      )
+      if (seat.rowCount === 0) { await client.query('ROLLBACK'); return null }
+      const inserted = await client.query<ITAdminHandover>(
+        `INSERT INTO it_admin_handovers
+           (outgoing_id, reason, render_due_at, created_by, standin_id, standin_named_at, standin_activated_at)
+         VALUES ($1, $2, now(), $3, $3, now(), now())
+         RETURNING *`,
+        [expectedOutgoingId, reason, gmId],
+      )
+      handover = inserted.rows[0]
+    }
+    // Suspended, not archived: Restore brings the same account back.
+    await client.query(
+      `UPDATE users SET status = 'deactivated', render_ends_at = COALESCE(render_ends_at, now()), updated_at = now()
+        WHERE user_id = $1 AND status <> 'archived'`,
+      [expectedOutgoingId],
+    )
+    await client.query('COMMIT')
+    return handover
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    if ((err as { code?: string })?.code === '23505') throw new Error('HANDOVER_OPEN')
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+export { findAll, findById, findActive, findSeatHolders, findOpenHandover, findConfirmedButOpen, updateHandover, create, update, remove, findSeatForTakeover, startEmergencyHandover, revokeSeatNow }

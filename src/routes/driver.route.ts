@@ -13,7 +13,6 @@ import * as ReportController from '../controllers/driver/report.controller.js'
 import * as EmergencyCallController from '../controllers/driver/emergency-call.controller.js'
 import * as DrivingShiftController from '../controllers/driver/driving-shift.controller.js'
 import * as NavigationController from '../controllers/driver/navigation.controller.js'
-import { takeWheelSchema } from '../schema/driver/driving-shift.schema.js'
 import { driverAvailabilityDaysSchema, driverLocationPingSchema } from '../schema/client/booking.schema.js'
 import {
   tripStopProofSchema,
@@ -114,12 +113,12 @@ router.post('/bookings/:bookingId/navigation',
 router.delete('/bookings/:bookingId/navigation',
   authenticate, authenticatedLimiter, isDriver, NavigationController.releaseNavigation)
 
-// Retired 2026-11-21 ("I'm taking the wheel" is gone from the app). Kept so an
-// app not yet updated does not error; nothing on screen reads it any more.
+// Retired 2026-11-21 ("I'm taking the wheel" is gone from the app); tables
+// dropped 2026-11-30. Kept so an app not yet updated gets a normal answer.
 router.post('/bookings/:bookingId/driving',
-  authenticate, authenticatedLimiter, isAny, validate(takeWheelSchema), DrivingShiftController.driverTakeWheel)
+  authenticate, authenticatedLimiter, isAny, DrivingShiftController.driverTakeWheel)
 router.get('/bookings/:bookingId/driving',
-  authenticate, authenticatedLimiter, isAny, attachDriverScope, DrivingShiftController.getShifts)
+  authenticate, authenticatedLimiter, isAny, DrivingShiftController.getShifts)
 
 // The driver picked which drop-off to do next; saved so the web shows it.
 router.put('/trips/:tripId/stop-order',

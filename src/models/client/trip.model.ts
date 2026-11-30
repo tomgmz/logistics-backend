@@ -493,17 +493,12 @@ function proofPositionColumns(
 }
 
 /** Stamp the vehicle's return to the company lot. Closes the job for good. */
-async function setFleetReturn(
-  bookingId: string,
-  position?: StopProofPosition | null,
-): Promise<void> {
+async function setFleetReturn(bookingId: string): Promise<void> {
   const { error } = await supabase
     .from('bookings')
     .update({
-      fleet_return_at:        new Date().toISOString(),
-      fleet_return_latitude:  position?.latitude  ?? null,
-      fleet_return_longitude: position?.longitude ?? null,
-      updated_at:             new Date().toISOString(),
+      fleet_return_at: new Date().toISOString(),
+      updated_at:      new Date().toISOString(),
     })
     .eq('booking_id', bookingId)
 

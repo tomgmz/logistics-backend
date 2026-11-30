@@ -45,7 +45,6 @@ import {
 } from '../../lib/trip-cargo.js'
 import type { BookingWithRelations } from '../../types/client/booking.types.js'
 import { claimDeliveryStart } from '../driver/start-delivery.service.js'
-import { closeShifts } from '../driver/driving-shift.service.js'
 import { endAllNavigation } from '../driver/navigation.service.js'
 import { awayFromTruck } from '../driver/crew-presence.js'
 import { assertNoPendingLoadTransfer, driverIdOf } from '../driver/crew-actor.js'
@@ -1037,7 +1036,6 @@ export async function attachStopProofService(
 export async function driverConfirmFleetReturnService(
   bookingId: string,
   actor: DriverActor,
-  position?: StopProofPosition | null,
 ): Promise<BookingWithRelations> {
   const booking = await assertCrewDriverOnBooking(bookingId, actor)
 
@@ -1046,9 +1044,7 @@ export async function driverConfirmFleetReturnService(
     throw new Error('Confirm every drop-off before recording the return to the yard')
   }
 
-  await TripModel.setFleetReturn(bookingId, position)
-  // Home: nobody is driving the truck for this booking any more.
-  void closeShifts(bookingId).catch((err) => console.error('[trip] closing driving shifts failed', bookingId, err))
+  await TripModel.setFleetReturn(bookingId)
   // Nobody navigates this booking any more.
   void endAllNavigation(bookingId).catch((err) => console.error('[trip] ending navigation failed', bookingId, err))
 

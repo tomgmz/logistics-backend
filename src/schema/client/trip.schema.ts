@@ -67,16 +67,13 @@ export const setTripPlanSchema = z.object({
 })
 
 /**
- * The return to the company lot. Carries only a position — there is no photo:
- * the vehicle being back in the yard is something the fleet can see, and asking
- * for a picture of a parking space at the end of a shift is friction with no
- * evidential value.
+ * The return to the company lot. Carries nothing: no photo and no position.
+ * The vehicle being back in the yard is something the fleet can see, and the
+ * phone's position there was only ever used to measure drive times from the
+ * parking, which was removed (user 2026-12-01). An older app's latitude and
+ * longitude are stripped and ignored.
  */
-export const fleetReturnSchema = z.object({
-  latitude:   z.number().min(-90).max(90).optional(),
-  longitude:  z.number().min(-180).max(180).optional(),
-  accuracy_m: z.number().min(0).optional(),
-})
+export const fleetReturnSchema = z.object({})
 
 /**
  * A proof photo supplied after the stop was already confirmed. Just the URL —

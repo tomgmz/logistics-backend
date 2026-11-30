@@ -119,6 +119,9 @@ try {
   const counts = {}
   // Reverse insertion order: children were inserted after their parents.
   for (const table of Object.keys(manifest.tables).reverse()) {
+    // A manifest written before a table was dropped (e.g. booking_driving_shifts,
+    // 2026-11-30) still lists it; its rows went with the table.
+    if (!(await db.query(`select to_regclass($1) t`, [`public.${table}`])).rows[0].t) continue
     const ids = [...seedIds.get(table)]
     const pk = await pkOf(table)
     counts[table] = (await db.query(`select count(*)::int n from ${table} where ${pk}::text = any($1::text[])`, [ids])).rows[0].n

@@ -27,9 +27,9 @@
  * Left out on purpose: sessions, push tokens, passkeys, OTP codes, record
  * locks (all need a real device or browser); an open IT Administrator
  * handover (the render scheduler would act on the real IT Administrator);
- * a ringing SOS call (it would ring real browsers); removed modules' tables
- * (maintenance_records/requests, chatbot_tickets, chat_calls, gps_tracking,
- * app_releases, vehicle_coding_schedules).
+ * a ringing SOS call (it would ring real browsers); reserved tables with no
+ * module yet (maintenance_records/requests, chatbot_tickets, gps_tracking,
+ * vehicle_coding_schedules).
  *
  * WRITES TO WHATEVER DATABASE_URL POINTS AT, WHICH IS PRODUCTION.
  */
@@ -736,8 +736,6 @@ try {
       client_issue_resolution_note: sc.issue === 'resolved' ? 'Replacement cases delivered on the next trip; client agreed.' : null,
       delay_max_minutes: sc.wasDelayed ?? sc.delayed ?? null,
       fleet_return_at: delivered && sc.returned !== false ? plus(deliveredAt, 90) : null,
-      fleet_return_latitude: delivered && sc.returned !== false ? 14.4950 : null,
-      fleet_return_longitude: delivered && sc.returned !== false ? 121.0410 : null,
     }
     const bookingId = await ins('bookings', 'booking_id', b)
 
@@ -899,27 +897,6 @@ try {
       if (b.fleet_return_at) await ins('truck_odometer_readings', 'reading_id', { truck_id: mainT.id, reading_km: mainT.odo, kind: 'post_trip', photo_url: FILES.odometer.ref, booking_id: bookingId, recorded_by: pick(fleets, n).id, recorded_at: plus(b.fleet_return_at, 20) })
     }
 
-    // who drove when
-    if (sc.status !== 'assigned') {
-      const leadId = lead.driver_id
-      const shiftEnd = delivered ? (b.fleet_return_at ?? null) : null
-      if (sc.wheel === 'switch') {
-        // "I'm taking the wheel": the second driver took over an hour ago
-        await ins('booking_driving_shifts', 'shift_id', { booking_id: bookingId, driver_id: leadId, started_at: startedAt, ended_at: ago(60), source: 'start', latitude: origin.lat, longitude: origin.lng })
-        await ins('booking_driving_shifts', 'shift_id', { booking_id: bookingId, driver_id: secondD.driver_id, started_at: ago(60), source: 'switch' })
-      } else if (sc.wheel === 'staff') {
-        // seats already swapped above: the one who started is now the second driver
-        await ins('booking_driving_shifts', 'shift_id', { booking_id: bookingId, driver_id: secondD.driver_id, started_at: startedAt, ended_at: ago(60), source: 'start', latitude: origin.lat, longitude: origin.lng })
-        await ins('booking_driving_shifts', 'shift_id', { booking_id: bookingId, driver_id: leadId, started_at: ago(60), source: 'staff', recorded_by: ops.id })
-        await ins('booking_crew_swaps', 'swap_id', {
-          booking_id: bookingId, old_lead_driver_id: secondD.driver_id, new_lead_driver_id: leadId, swapped_at: ago(60), swapped_by: ops.id,
-          reason: sc.lateConfirm ? 'Main driver phone died; second driver takes over the stops.' : 'Main driver felt unwell; second driver takes the wheel.',
-        })
-      } else if (!sc.crewReplaced) {
-        await ins('booking_driving_shifts', 'shift_id', { booking_id: bookingId, driver_id: leadId, started_at: startedAt, ended_at: shiftEnd ?? (delivered ? deliveredAt : null), source: 'start', latitude: origin.lat, longitude: origin.lng })
-      }
-    }
-
     // live position for the map
     if (onRoad && !(sc.pause === 'closed_tbc')) {
       const posDriver = (rec.mainD ?? vendor).driver_id
@@ -987,15 +964,6 @@ try {
     })
   }
 
-  // finished deliveries where the office swapped main and second driver on the way
-  for (const [k, r] of scenarioRows.filter((r) => r.sc.swapped && r.secondD).entries()) {
-    await ins('booking_crew_swaps', 'swap_id', {
-      booking_id: r.bookingId, old_lead_driver_id: r.secondD.driver_id, new_lead_driver_id: r.mainD.driver_id,
-      swapped_at: at(r.sched, '10:30'), swapped_by: pick(opss, k).id,
-      reason: pick(['Main driver felt unwell; second driver takes the wheel.', 'Main driver phone died; second driver takes over the stops.', 'Long route: drivers changed seats at the halfway stop.'], k),
-    })
-  }
-
   // breakdowns
   for (const r of scenarioRows.filter((r) => r.sc.breakdown)) {
     const place = PLACES[10]
@@ -1058,8 +1026,6 @@ try {
     await db.query(`update deliveries set driver_id = $2, truck_id = $3 where booking_id = $1`, [r.bookingId, newD.driver_id, newT.id])
     await db.query(`update driver_assignments set driver_id = $2 where booking_id = $1 and crew_role = 'lead'`, [r.bookingId, newD.driver_id])
     await ins('truck_assignments', 'assignment_id', { booking_id: r.bookingId, truck_id: newT.id, assigned_by: opss[0].id, assigned_at: ago(45) })
-    await ins('booking_driving_shifts', 'shift_id', { booking_id: r.bookingId, driver_id: oldD.driver_id, started_at: ago(140), ended_at: ago(45), source: 'start' })
-    await ins('booking_driving_shifts', 'shift_id', { booking_id: r.bookingId, driver_id: newD.driver_id, started_at: ago(45), source: 'staff', recorded_by: opss[0].id })
     await db.query(`update driver_locations set driver_id = $2 where driver_id = $1`, [oldD.driver_id, newD.driver_id])
     manifest.tables.driver_locations = manifest.tables.driver_locations.map((id) => (id === oldD.driver_id ? newD.driver_id : id))
     await upd('trucks', 'truck_id', oldT.id, { status: 'under_maintenance', maintenance_reason: 'breakdown', maintenance_since: ago(120), maintenance_booking_id: r.bookingId, maintenance_report_id: reportId, maintenance_note: 'Clutch failed' })

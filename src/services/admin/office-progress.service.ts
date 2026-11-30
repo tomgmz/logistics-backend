@@ -74,7 +74,7 @@ export async function officeConfirmStopService(
 export async function officeConfirmFleetReturnService(
   bookingId: string, reason: string, userId?: string | null, role?: string | null,
 ) {
-  return driverConfirmFleetReturnService(bookingId, officeActor(userId, role, reason), null)
+  return driverConfirmFleetReturnService(bookingId, officeActor(userId, role, reason))
 }
 
 export const INCIDENT_TYPES = {
