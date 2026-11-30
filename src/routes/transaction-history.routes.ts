@@ -19,8 +19,9 @@ import * as TransactionHistoryController from '../controllers/admin/transaction-
 
 const router = Router()
 
-// The Company Administrator and, since 2026-10-25, the General Manager.
-const isHistoryStaff = authorize('admin', 'it_admin', 'general_manager')
+// The Company Administrator, the General Manager (2026-10-25) and the
+// Operations Manager (2026-11-30).
+const isHistoryStaff = authorize('admin', 'it_admin', 'general_manager', 'operations_manager')
 const canReadHistory = requireModule('transaction-history')
 // An export is a GET, and requiredFlagForMethod maps every GET to can_view, so
 // the flag has to be named explicitly or the export tier means nothing.
