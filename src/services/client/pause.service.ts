@@ -13,6 +13,7 @@ import { invalidateEta } from '../maps/eta.service.js'
 import { assertCrewDriverOnBooking, type DriverActor } from './booking.service.js'
 import { confirmedAtMs } from '../driver/late-confirmation.service.js'
 import { pool } from '../../lib/database.js'
+import { assertPausedVehicleFit } from '../admin/fleet-availability.service.js'
 import {
   PAUSE_REASON_LABEL,
   resumeRequestOpen,
@@ -193,6 +194,9 @@ export async function staffResumeTripService(
 
   const open = await PauseModel.findOpen(bookingId)
   if (!open) return booking
+
+  // A vehicle with a problem doesn't go back on the road: fix it or replace it first.
+  await assertPausedVehicleFit(bookingId)
 
   const resumedAt = new Date().toISOString()
   const resumeNote = note?.trim() || null

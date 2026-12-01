@@ -1,5 +1,6 @@
 import { pausedRefusal, sendPausedRefusal } from '../../services/driver/pause-guard.js'
 import { dismissBreakdownService } from '../../services/client/breakdown.service.js'
+import { pausedVehicleProblem } from '../../services/admin/fleet-availability.service.js'
 import { Request, Response } from 'express'
 import {
   driverSetStopOrderService,
@@ -399,6 +400,16 @@ export const listPauses = async (req: Request, res: Response) => {
   try {
     const pauses = await listPausesService(param(req.params.bookingId))
     res.status(200).json({ status: 'success', data: pauses })
+  } catch (error: any) {
+    res.status(pauseStatus(error.message)).json({ status: 'error', message: error.message })
+  }
+}
+
+/** Staff: what still stops End Pause (the vehicle's problem), or null. */
+export const pauseVehicleCheck = async (req: Request, res: Response) => {
+  try {
+    const problem = await pausedVehicleProblem(param(req.params.bookingId))
+    res.status(200).json({ status: 'success', data: { problem } })
   } catch (error: any) {
     res.status(pauseStatus(error.message)).json({ status: 'error', message: error.message })
   }

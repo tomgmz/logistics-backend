@@ -348,8 +348,10 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
   P('ops-breakdown', 'What if the truck breaks down?',
     'The driver reports it from the app and our office decides whether to pause the delivery, continue, or send a ' +
     'replacement vehicle or driver (a replacement is arranged while the delivery is paused). A vehicle that broke ' +
-    'down is taken out of service until it passes inspection again. You are told when your delivery is paused and ' +
-    'when it moves again.'),
+    'down is taken out of service until it passes inspection again. A delivery paused while its vehicle has a ' +
+    'problem (out of service, or a breakdown or accident still open) does not continue until the vehicle is ' +
+    'cleared or replaced, so it never goes back on the road in an unsafe truck. You are told when your delivery ' +
+    'is paused and when it moves again.'),
   P('ops-replacement', 'Can the driver or truck change during my delivery?',
     'Yes, if needed (for example after a breakdown) our office can replace the driver or the vehicle while the ' +
     'delivery is paused. If the goods move to another truck, the hand-over is recorded with a photo before any ' +

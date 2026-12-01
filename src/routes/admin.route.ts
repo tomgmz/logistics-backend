@@ -202,6 +202,8 @@ router.put('/assignments/:bookingId/driver-call-time', authenticate, isCallTimeD
 // ending a pause: the Operations Manager and the Company Administrator, with
 // booking edit rights. The driver can do neither.
 router.get('/assignments/:bookingId/pauses',   authenticate, isCrewRelease, TripController.listPauses)
+// Why End Pause is refused right now (the vehicle still has a problem), or null.
+router.get('/assignments/:bookingId/pause/vehicle-check', authenticate, isCrewRelease, TripController.pauseVehicleCheck)
 router.patch('/assignments/:bookingId/pause',  authenticate, isPauseControl, requireModuleFlag('booking-management', 'can_edit'),
   lockGuard('booking', fromParam('bookingId')), validate(staffPauseTripSchema), TripController.staffPauseTrip)
 router.patch('/assignments/:bookingId/resume', authenticate, isPauseControl, requireModuleFlag('booking-management', 'can_edit'),

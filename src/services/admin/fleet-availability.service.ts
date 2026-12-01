@@ -7,6 +7,7 @@ import {
 } from '../../lib/driver-reservation.js'
 import { driverCalendarAllows } from '../driver/availability.service.js'
 import type { BlowbagetsItems } from '../../types/client/booking.types.js'
+import { VEHICLE_INCIDENTS } from '../../types/driver/report.types.js'
 import { logSystem } from '../../lib/log-system.js'
 import { assertServiceNotOverdue, assertReturnOdometerRecorded } from './truck-maintenance.service.js'
 import * as TruckModel from '../../models/admin/truck.model.js'
@@ -118,6 +119,57 @@ export async function assertBookingVehicleInService(bookingId: string): Promise<
       'wait for Operations to assign another vehicle.',
     )
   }
+}
+
+/**
+ * What still stops a paused delivery's vehicle from going back on the road, as
+ * one sentence for the office, or null when nothing does. A problem is:
+ *   - the vehicle is out of service: the breakdown hold, a failed inspection, or
+ *     a Fleet Manager's Under Maintenance / Inactive;
+ *   - or it is back in service but a breakdown / accident report on it that said
+ *     the trip can't continue is still open (the defect isn't closed).
+ * The way out is the same as for any unsafe vehicle (a DVIR defect marked unsafe
+ * in Samsara or Motive): the Fleet Manager inspects it, puts it back in service
+ * and resolves the report, or Operations replaces the vehicle while the delivery
+ * is paused. A booking with no fleet vehicle (vendor-supplied) has no fleet
+ * record to check and passes.
+ */
+export async function pausedVehicleProblem(bookingId: string): Promise<string | null> {
+  const { truck_id } = await crewOnBooking(bookingId)
+  if (!truck_id) return null
+  const { data, error } = await supabase
+    .from('trucks')
+    .select('plate_number, status, maintenance_reason')
+    .eq('truck_id', truck_id)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  if (isOutOfService(data.status)) {
+    const why = data.maintenance_reason === 'breakdown'
+      ? 'is held for the breakdown'
+      : `is ${OUT_OF_SERVICE_WORDS[data.status] ?? data.status}`
+    return `${data.plate_number} ${why}. The Fleet Manager has to inspect it and put it back in service, or replace the vehicle first.`
+  }
+
+  const { count, error: reportError } = await supabase
+    .from('driver_reports')
+    .select('report_id', { count: 'exact', head: true })
+    .eq('truck_id', truck_id)
+    .neq('status', 'resolved')
+    .in('incident_type', VEHICLE_INCIDENTS)
+    .or('trip_can_continue.is.null,trip_can_continue.eq.false')
+  if (reportError) throw reportError
+  if ((count ?? 0) > 0) {
+    return `${data.plate_number} has an open breakdown or accident report that says the trip can't continue. ` +
+      'The Fleet Manager has to resolve it in Reports, or replace the vehicle first.'
+  }
+  return null
+}
+
+/** Throws (409) when the paused delivery's vehicle still has a problem. */
+export async function assertPausedVehicleFit(bookingId: string): Promise<void> {
+  const problem = await pausedVehicleProblem(bookingId)
+  if (problem) throw new Error(`Cannot end the pause: ${problem}`)
 }
 
 /**
