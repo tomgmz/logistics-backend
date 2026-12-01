@@ -391,7 +391,19 @@ async function viaResend(m: OutgoingEmail): Promise<void> {
   } catch (err: any) {
     // Resend answers { name, message, statusCode }; never log the key.
     const data = err?.response?.data
-    throw new Error(data?.message ? `Resend ${err.response.status}: ${data.message}` : (err?.message ?? String(err)))
+    if (data?.message) throw new Error(`Resend ${err.response.status}: ${data.message}`)
+    if (err?.response) throw new Error(`The email service answered ${err.response.status}. Try again in a minute.`)
+    // A connection failure (no answer from Resend) comes as an AxiosError around
+    // Node's AggregateError: the message is blank and only the codes say what
+    // happened (ETIMEDOUT, ECONNRESET, ENOTFOUND…). Name them, so the log and the
+    // admin's toast never end on a bare colon (seen 2026-12-01).
+    const codes = [err?.code, ...(err?.errors ?? err?.cause?.errors ?? []).map((e: any) => e?.code)]
+      .filter((c, i, all): c is string => typeof c === 'string' && all.indexOf(c) === i)
+    const detail = err?.message || err?.cause?.message || ''
+    throw new Error(
+      `Could not reach the email service${codes.length ? ` (${codes.join(', ')})` : ''}` +
+      `${detail ? `: ${detail}` : ''}. Try again in a minute.`,
+    )
   }
 }
 
