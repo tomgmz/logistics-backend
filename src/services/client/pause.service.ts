@@ -111,9 +111,6 @@ export async function staffPauseTripService(
     note,
     paused_by:  actor.userId ?? null,
     paused_at:  pausedAt,
-    latitude:   null,
-    longitude:  null,
-    accuracy_m: null,
   })
   // Lost a race with a second click; that one did the work.
   if (!pause) return booking
@@ -172,9 +169,6 @@ async function fileBreakdownReport(
       source:            'detailed',
       incident_type:     'vehicle_breakdown',
       description:       `Delivery paused for a vehicle breakdown: ${pause.note}`,
-      latitude:          pause.latitude,
-      longitude:         pause.longitude,
-      accuracy_m:        pause.accuracy_m,
       trip_can_continue: false,
     }, actor)
 

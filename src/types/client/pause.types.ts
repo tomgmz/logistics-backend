@@ -35,9 +35,6 @@ export interface BookingPause {
   note:        string
   paused_by:   string | null
   paused_at:   string
-  latitude:    number | null
-  longitude:   number | null
-  accuracy_m:  number | null
   report_id:   string | null
   resumed_at:  string | null
   resumed_by:  string | null
@@ -94,7 +91,4 @@ export interface PauseTripInput {
   note:        string
   /** When the driver pressed Pause, as the phone recorded it. */
   paused_at?:  string | null
-  latitude?:   number | null
-  longitude?:  number | null
-  accuracy_m?: number | null
 }

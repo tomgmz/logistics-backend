@@ -456,8 +456,6 @@ export async function createLoginHistory(params: {
   email: string
   device_info?: string
   user_agent?: string
-  location_city?: string
-  location_country?: string
   attempt_status: 'success' | 'failed_otp' | 'failed_locked' | 'failed_inactive' | 'failed_permanently_locked'
   failure_reason?: string
 }): Promise<void> {
@@ -468,8 +466,6 @@ export async function createLoginHistory(params: {
       email: params.email,
       device_info: params.device_info,
       user_agent: params.user_agent,
-      location_city: params.location_city,
-      location_country: params.location_country,
       attempt_status: params.attempt_status,
       failure_reason: params.failure_reason,
     })

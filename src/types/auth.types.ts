@@ -84,8 +84,6 @@ export interface LoginHistory {
   email: string
   device_info?: string
   user_agent?: string
-  location_city?: string
-  location_country?: string
   attempt_status: 'success' | 'failed_otp' | 'failed_locked' | 'failed_inactive' | 'failed_permanently_locked'
   failure_reason?: string
   created_at: Date

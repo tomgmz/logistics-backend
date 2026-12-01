@@ -27,9 +27,7 @@
  * Left out on purpose: sessions, push tokens, passkeys, OTP codes, record
  * locks (all need a real device or browser); an open IT Administrator
  * handover (the render scheduler would act on the real IT Administrator);
- * a ringing SOS call (it would ring real browsers); reserved tables with no
- * module yet (maintenance_records/requests, chatbot_tickets, gps_tracking,
- * vehicle_coding_schedules).
+ * a ringing SOS call (it would ring real browsers).
  *
  * WRITES TO WHATEVER DATABASE_URL POINTS AT, WHICH IS PRODUCTION.
  */

@@ -1260,10 +1260,9 @@ async function settleDelivery(
  * Most children of `bookings` cascade, but `deliveries.booking_id` is ON DELETE
  * NO ACTION, so a crewed booking could not be deleted at all — the foreign key
  * threw first and the caller's crew release never ran, stranding the driver on
- * 'assigned'. The delivery is cleared here, in the order the constraints need:
- * its own nullable references are detached (they outlive the trip — a
- * maintenance request is a record in its own right and must not be destroyed
- * with it), then the delivery, then the booking.
+ * 'assigned'. The delivery is cleared here first, then the booking. Every
+ * other table that points at a delivery handles the delete itself (cascade or
+ * set null).
  */
 async function remove(bookingId: string): Promise<boolean> {
   const { data: deliveries, error: findError } = await supabase
@@ -1276,14 +1275,6 @@ async function remove(bookingId: string): Promise<boolean> {
   const deliveryIds = (deliveries ?? []).map((row: any) => row.delivery_id)
 
   if (deliveryIds.length > 0) {
-    for (const table of ['maintenance_requests'] as const) {
-      const { error } = await supabase
-        .from(table)
-        .update({ delivery_id: null })
-        .in('delivery_id', deliveryIds)
-      if (error) throw error
-    }
-
     const { error: deliveryError } = await supabase
       .from('deliveries')
       .delete()

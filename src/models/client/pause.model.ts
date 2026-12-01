@@ -58,9 +58,6 @@ async function open(fields: {
   note:        string
   paused_by:   string | null
   paused_at:   string
-  latitude:    number | null
-  longitude:   number | null
-  accuracy_m:  number | null
 }): Promise<BookingPause | null> {
   const { data, error } = await supabase
     .from('booking_pauses')

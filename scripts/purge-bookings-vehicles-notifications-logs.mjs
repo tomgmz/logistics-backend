@@ -110,7 +110,7 @@ try {
     `update drivers set status = 'available', updated_at = now()
       where driver_id = any($1::uuid[]) and status = 'assigned'`, [driverIds])
 
-  // Vehicles. Cascades inspections, services, odometer readings, maintenance_records.
+  // Vehicles. Cascades inspections, services and odometer readings.
   await step('trucks (+inspections, services, odometer)', `delete from trucks`)
   await step('truck_models',                           `delete from truck_models`)
   await step('record_locks (booking/truck/model)',

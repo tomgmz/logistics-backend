@@ -12,7 +12,7 @@
  *
  * The delete order below is dictated by the foreign keys that are NOT
  * ON DELETE CASCADE — billing_period_items and service_invoices are RESTRICT,
- * and deliveries/ratings/expenses/emergency_alerts/maintenance_requests are
+ * and deliveries/ratings/expenses/emergency_alerts are
  * NO ACTION — so each of those has to go before the row it points at. Everything
  * with a CASCADE (booking_destinations, cargo items, trips and their stops,
  * driver/truck assignments, booking notifications, billing claims) is left to
@@ -184,12 +184,8 @@ try {
     [bookingIds, deliveryIds])
   await step('emergency_alerts',
     `delete from emergency_alerts where delivery_id = any($1::uuid[])`, [deliveryIds])
-  await step('maintenance_requests',
-    `delete from maintenance_requests where delivery_id = any($1::uuid[])`, [deliveryIds])
   await step('documents',
     `delete from documents where delivery_id = any($1::uuid[])`, [deliveryIds])
-  await step('gps_tracking',
-    `delete from gps_tracking where delivery_id = any($1::uuid[])`, [deliveryIds])
   // Position pings taken during a booking are part of that booking's record.
   // driver_locations is the driver's CURRENT position, not a booking detail, so
   // it keeps its row and just loses the booking_id (ON DELETE SET NULL).
