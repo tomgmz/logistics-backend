@@ -48,7 +48,7 @@ export type NotificationType =
   | 'booking.late_confirmation_unhandled'  // still undecided, every 15 min -> ops + admin
   | 'booking.stop_order_changed'     // driver changed the drop-off order (reason optional) -> ops + admin
   | 'booking.delivery_started'     // driver started navigation, booking in transit -> client
-  | 'booking.driver_call_reminder' // one hour before the driver's call time -> assigned driver(s)
+  | 'booking.driver_call_reminder' // 3 hours and 1 hour before the driver's call time -> assigned driver(s)
   | 'booking.late_start_driver'    // still Assigned 15 min after the call time -> assigned driver(s), once
   | 'booking.late_start_staff'     // ... -> ops + admin, then every 30 min until it starts
   | 'booking.driver_unfit_staff'   // BLOWBAGETS Self "not fit" at Start Navigation -> ops

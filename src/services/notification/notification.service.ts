@@ -141,7 +141,7 @@ const STAGE_CONFIG: Record<NotificationStage, StageConfig> = {
   late_confirmation_unhandled: { type: 'booking.late_confirmation_unhandled', roles: ['operations_manager'] },
   // The driver set off. Ops sees it live on the board; the client is told.
   delivery_started:      { type: 'booking.delivery_started',      audience: 'client' },
-  // One hour before the driver's call time (driver-call.scheduler.ts).
+  // 3 hours and 1 hour before the driver's call time (driver-call.scheduler.ts).
   driver_call_reminder:  { type: 'booking.driver_call_reminder',  audience: 'drivers' },
   // late-start.scheduler.ts: still Assigned 15 min after the call time. The
   // drivers get one more push; the office (ops + Company Administrator) is told
@@ -215,6 +215,22 @@ const nextStepAfterRejection = (booking: { resubmission_count?: number | null })
   (booking.resubmission_count ?? 0) >= MAX_RESUBMISSIONS
     ? `It was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so this rejection is final. Make a new booking if you still need the delivery.`
     : NEXT_STEP_AFTER_REJECTION
+
+/**
+ * "3 hours", "1 hour", "2 hours 10 minutes", "25 minutes" for the driver call
+ * reminder. The scheduler ticks every 5 minutes, so a reminder lands up to 5
+ * minutes inside its mark: 176–180 min still reads "3 hours", 56–60 "1 hour".
+ */
+function callLeftLabel(minutesLeft: number | undefined): string {
+  if (minutesLeft == null) return '1 hour'
+  if (minutesLeft >= 175) return '3 hours'
+  if (minutesLeft >= 55 && minutesLeft <= 60) return '1 hour'
+  if (minutesLeft < 55) return `${minutesLeft} minute${minutesLeft === 1 ? '' : 's'}`
+  const h = Math.floor(minutesLeft / 60)
+  const m = minutesLeft % 60
+  const hours = `${h} hour${h === 1 ? '' : 's'}`
+  return m === 0 ? hours : `${hours} ${m} minute${m === 1 ? '' : 's'}`
+}
 
 function copyFor(
   stage: NotificationStage,
@@ -507,9 +523,7 @@ function copyFor(
       }
     case 'driver_call_reminder':
       return {
-        title: extra?.minutesLeft != null && extra.minutesLeft < 55
-          ? `Call time in ${extra.minutesLeft} minutes`
-          : 'Call time in 1 hour',
+        title: `Call time in ${callLeftLabel(extra?.minutesLeft)}`,
         body:  `Leave for the pickup point for booking ${label} at ${extra?.callTimeLabel ?? 'your call time'}` +
                `${booking.origin ? ` (${booking.origin})` : ''}` +
                (extra?.pickupTimeLabel ? ` so you are there by the client's pick-up time, ${extra.pickupTimeLabel}` : '') +

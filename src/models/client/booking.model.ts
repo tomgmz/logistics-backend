@@ -1205,11 +1205,12 @@ async function setDriverCallTime(
   if (error) throw error
 }
 
-/** The one-hour-ahead call reminder went out for this call instant. */
-async function markDriverCallReminded(bookingId: string, callAt: Date): Promise<void> {
+/** A call reminder (3 hours ahead = 'early', 1 hour ahead = 'final') went out for this call instant. */
+async function markDriverCallReminded(bookingId: string, callAt: Date, stage: 'early' | 'final'): Promise<void> {
+  const column = stage === 'early' ? 'driver_call_early_reminder_for' : 'driver_call_reminder_for'
   const { error } = await supabase
     .from('bookings')
-    .update({ driver_call_reminder_for: callAt.toISOString() })
+    .update({ [column]: callAt.toISOString() })
     .eq('booking_id', bookingId)
 
   if (error) throw error

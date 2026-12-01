@@ -4,8 +4,9 @@ import { notifyStage } from './notification.service.js'
 import { logSystem, logSystemError } from '../../lib/log-system.js'
 
 /**
- * Reminds the crew of an assigned booking one hour before the driver's call time,
- * in the mobile app (row + realtime + push).
+ * Reminds the crew of an assigned booking twice before the driver's call time,
+ * 3 hours and 1 hour ahead (user 2026-12-02), in the mobile app (row + realtime
+ * + push).
  *
  * The call time is the one operations set in the Trip Planner
  * (`bookings.driver_call_time`): when the driver should start the delivery so
@@ -14,11 +15,13 @@ import { logSystem, logSystemError } from '../../lib/log-system.js'
  * booking's progress shows the step as missing). Not a gate: the driver may
  * start earlier, and a booking already started is not reminded at all.
  *
- * Once per call instant: `driver_call_reminder_for` holds the instant the
- * reminder went out for, written only after the fan-out resolves. Moving the
- * call time stops it matching, so the new time gets its own reminder. A call
- * time set less than an hour ahead is reminded on the next tick, with the
- * minutes actually left; one already past is left alone.
+ * Once per call instant and stage: `driver_call_early_reminder_for` (3 hours)
+ * and `driver_call_reminder_for` (1 hour) hold the instant each reminder went
+ * out for, written only after the fan-out resolves. Moving the call time stops
+ * them matching, so the new time gets its own pair. A call time set inside a
+ * window is reminded on the next tick with the time actually left: set 2 hours
+ * ahead → the early one now ("in 2 hours"), the 1-hour one later; set 30 min
+ * ahead → only the 1-hour one ("in 30 minutes"). One already past is left alone.
  *
  * Same in-process shape as the fleet re-check and license expiry schedulers.
  */
@@ -26,7 +29,8 @@ import { logSystem, logSystemError } from '../../lib/log-system.js'
 const PH_OFFSET = '+08:00'
 
 const MINUTE_MS = 60 * 1000
-const LEAD_MS   = 60 * MINUTE_MS
+const LEAD_MS   = 60 * MINUTE_MS       // the last reminder
+const EARLY_MS  = 3 * 60 * MINUTE_MS   // the first reminder
 const DAY_MS    = 24 * 60 * MINUTE_MS
 const TICK_MS   = 5 * MINUTE_MS
 
@@ -37,6 +41,7 @@ interface CandidateRow {
   driver_call_time:         string | null
   driver_call_date:         string | null
   driver_call_reminder_for: string | null
+  driver_call_early_reminder_for: string | null
 }
 
 /** schedule_date + an `HH:MM[:SS]` time, PH time, as a UTC instant. */
@@ -68,7 +73,7 @@ async function findCandidates(now: Date): Promise<CandidateRow[]> {
   const to   = dateOnly(new Date(now.getTime() + 2 * DAY_MS))
   const { data, error } = await supabase
     .from('bookings')
-    .select('booking_id, schedule_date, call_time, driver_call_time, driver_call_date, driver_call_reminder_for')
+    .select('booking_id, schedule_date, call_time, driver_call_time, driver_call_date, driver_call_reminder_for, driver_call_early_reminder_for')
     .eq('status', 'assigned')
     // The booking is around today, or its driver call is (a call may be set
     // any day before the booking, so the booking itself can be days away).
@@ -93,8 +98,13 @@ export async function runDriverCallTick(now = new Date()): Promise<number> {
     if (!at) continue
 
     const left = at.getTime() - now.getTime()
-    if (left <= 0 || left > LEAD_MS) continue
-    if (row.driver_call_reminder_for && Date.parse(row.driver_call_reminder_for) === at.getTime()) continue
+    if (left <= 0 || left > EARLY_MS) continue
+
+    // Inside the last hour → the 1-hour reminder; between 3 h and 1 h → the
+    // early one. Each is sent once per call instant.
+    const final  = left <= LEAD_MS
+    const sentFor = final ? row.driver_call_reminder_for : row.driver_call_early_reminder_for
+    if (sentFor && Date.parse(sentFor) === at.getTime()) continue
 
     try {
       const booking = await BookingModel.findById(row.booking_id)
@@ -105,7 +115,7 @@ export async function runDriverCallTick(now = new Date()): Promise<number> {
         minutesLeft:   Math.max(1, Math.round(left / MINUTE_MS)),
         pickupTimeLabel: pickupLabel(row.schedule_date, row.call_time),
       })
-      await BookingModel.markDriverCallReminded(row.booking_id, at)
+      await BookingModel.markDriverCallReminded(row.booking_id, at, final ? 'final' : 'early')
       sent++
     } catch (err) {
       console.error('[driver-call] reminder failed for booking', row.booking_id, err)
@@ -149,7 +159,7 @@ function tick(): void {
 
 /**
  * Check now instead of on the next tick — called after operations sets a call
- * time, so one set inside the hour is reminded straight away. Never throws.
+ * time, so one set inside 3 hours is reminded straight away. Never throws.
  */
 export function requestDriverCallCheck(): void {
   tick()
