@@ -13,6 +13,17 @@ const ALL_STATUSES: ResetRequestStatus[] = [
   'pending', 'sent', 'completed', 'cancelled', 'expired',
 ]
 
+/**
+ * The status the queue's filter sees. A rejection is stored as 'cancelled' with
+ * close_reason 'rejected' / 'dismissed' (the IT Administrator's Reject), so it
+ * is split out: "Rejected" lists those, "Closed" only what the system closed
+ * (2026-12-02).
+ */
+function filterStatus(r: { status: string; close_reason?: string | null }): string {
+  const byAdmin = r.close_reason === 'rejected' || r.close_reason === 'dismissed'
+  return r.status === 'cancelled' && byAdmin ? 'rejected' : r.status
+}
+
 function actorFrom(req: Request): ResetService.ResetActor {
   // The IT Administrator stand-in staffs the IT Administrator's reset queue.
   return { user_id: req.user!.sub, role: req.user!.it_standin ? 'it_admin' : req.user!.role }
@@ -43,7 +54,7 @@ export async function listRequests(req: Request, res: Response) {
       const q      = searchQuery(req)
       const rows   = data.filter((r: any) => {
         const day = phDay(new Date(r.created_at))
-        return matchesFilter(rules, 'status', r.status) &&
+        return matchesFilter(rules, 'status', filterStatus(r)) &&
           matchesFilter(rules, 'role', r.requested_role) &&
           (since === null || new Date(r.created_at).getTime() >= since) &&
           (!from || day >= from) && (!to || day <= to) &&
