@@ -121,6 +121,7 @@ export async function bookingHistory(bookingId: string): Promise<BookingHistory 
               iu.first_name AS if_, iu.last_name AS il, iu.role AS i_role,
               b.pickup_arrived_at, b.delayed_since, b.delay_minutes, b.fleet_return_at,
               b.resubmission_count,
+              b.driver_self_check_at, b.driver_self_check_name, b.driver_unfit_at, b.driver_unfit_name,
               clu.first_name AS clf, clu.last_name AS cll, cl.company_name
          FROM bookings b
          LEFT JOIN users ru  ON ru.user_id = b.gm_reviewed_by
@@ -276,6 +277,27 @@ export async function bookingHistory(bookingId: string): Promise<BookingHistory 
     // Before the start it is part of the booking; on the road it is transit.
     if (r0.source === 'reassigned') transaction.push(item)
     else transit.push(item)
+  }
+
+  // BLOWBAGETS Self: the driver's own "fit to drive", answered in the app at
+  // Start Navigation (2026-11-28). Shown here, not on the crew card, once the
+  // delivery is done (user 2026-12-01).
+  if (b.driver_unfit_at) {
+    transaction.push({
+      key: 'self-unfit', at: iso(b.driver_unfit_at), withTime: true,
+      title: 'Driver Fit-to-Drive Check (BLOWBAGETS Self)',
+      lines: ['The driver answered not fit to drive; the delivery did not start then.'],
+      by: { label: 'Answered by:', name: b.driver_unfit_name ?? null, role: 'driver' },
+      note: { text: 'Not fit to drive', tone: 'red' },
+    })
+  }
+  if (b.driver_self_check_at) {
+    transaction.push({
+      key: 'self-fit', at: iso(b.driver_self_check_at), withTime: true,
+      title: 'Driver Fit-to-Drive Check (BLOWBAGETS Self)',
+      lines: ['The driver confirmed being fit to drive before starting navigation.'],
+      by: { label: 'Answered by:', name: b.driver_self_check_name ?? null, role: 'driver' },
+    })
   }
 
   if (b.client_issue_reported_at || b.client_issue_note) {
