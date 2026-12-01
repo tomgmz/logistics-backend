@@ -1,6 +1,6 @@
 import * as ResetModel from '../../models/auth/password-reset.model.js'
 import { logSystem } from '../../lib/log-system.js'
-import { PasswordResetRequestRow } from '../../types/password-reset.types.js'
+import { PasswordResetRequestRow, ResetCloseReason } from '../../types/password-reset.types.js'
 
 /**
  * Keeping the password reset queue honest (user 2026-11-18).
@@ -13,8 +13,10 @@ import { PasswordResetRequestRow } from '../../types/password-reset.types.js'
  *     or their password changes in any way: they are back in;
  *   - when a newer request from the same person replaces it;
  *   - 7 days after its link expired with nobody acting on it.
- * Closed = status 'cancelled' (the row stays as history); the reason is in
- * System Logs, since no person closed it (logSystem, not logEvent).
+ * Closed = status 'cancelled' (the row stays as history) with close_reason set,
+ * so the queue can say "Closed: signed in" instead of "Rejected" (2026-12-01).
+ * Each close is also a System Logs row, since no person closed it (logSystem,
+ * not logEvent).
  *
  * Its own module so auth.service and webauthn.service can call it without
  * importing password-reset.service (which imports auth.service).
@@ -23,16 +25,17 @@ import { PasswordResetRequestRow } from '../../types/password-reset.types.js'
 /** How long an expired, untouched request stays in the queue. */
 export const EXPIRED_REQUEST_KEEP_DAYS = 7
 
-export type ResetCloseReason = 'signed_in' | 'password_changed' | 'replaced' | 'stale'
+/** The reasons the system closes a request by itself (no person involved). */
+export type AutoCloseReason = Extract<ResetCloseReason, 'signed_in' | 'password_changed' | 'replaced' | 'stale'>
 
-const REASON_TEXT: Record<ResetCloseReason, string> = {
+const REASON_TEXT: Record<AutoCloseReason, string> = {
   signed_in:        'they signed in successfully',
   password_changed: 'their password was changed',
   replaced:         'they asked again and a new request replaced it',
   stale:            `its link expired over ${EXPIRED_REQUEST_KEEP_DAYS} days ago and nobody acted on it`,
 }
 
-function logClosed(rows: PasswordResetRequestRow[], reason: ResetCloseReason): void {
+function logClosed(rows: PasswordResetRequestRow[], reason: AutoCloseReason): void {
   for (const r of rows) {
     logSystem({
       log_level:  'info',
@@ -49,8 +52,11 @@ function logClosed(rows: PasswordResetRequestRow[], reason: ResetCloseReason): v
  * Close this person's unfinished requests. Never throws and is never awaited
  * on a sign-in path: a queue tidy-up must not slow or break signing in.
  */
-export function closeResetRequestsFor(userId: string, reason: ResetCloseReason): Promise<void> {
-  return ResetModel.closeAllForUser(userId)
+export function closeResetRequestsFor(
+  userId: string,
+  reason: Extract<AutoCloseReason, 'signed_in' | 'password_changed'>,
+): Promise<void> {
+  return ResetModel.closeAllForUser(userId, reason)
     .then((rows) => logClosed(rows, reason))
     .catch((err) => console.error('[password-reset] closing requests failed', err))
 }
@@ -68,7 +74,7 @@ export async function closeStaleResetRequests(): Promise<void> {
 /** Close this person's expired requests only: a new request is about to replace them. */
 export async function closeReplacedRequests(userId: string): Promise<void> {
   try {
-    logClosed(await ResetModel.closeAllForUser(userId, ['expired']), 'replaced')
+    logClosed(await ResetModel.closeAllForUser(userId, 'replaced', ['expired']), 'replaced')
   } catch (err) {
     console.error('[password-reset] closing replaced requests failed', err)
   }

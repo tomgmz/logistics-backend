@@ -19,8 +19,20 @@ export type ResetRequestStatus =
   | 'pending'    // raised by the user, waiting on an admin
   | 'sent'       // admin sent the link; token is live until token_expires_at
   | 'completed'  // user set a new password (this is what lifts the lockout)
-  | 'cancelled'  // admin dismissed it
+  | 'cancelled'  // closed without a reset; close_reason says why
   | 'expired'    // the sent link ran out before it was used
+
+// Why a 'cancelled' request was closed (2026-12-01). Only 'rejected' and
+// 'dismissed' are a person's decision (the IT Administrator); the rest are the
+// system tidying up. Null on rows closed before the column existed.
+export type ResetCloseReason =
+  | 'rejected'          // IT Administrator rejected a waiting request
+  | 'dismissed'         // IT Administrator removed a request whose link expired
+  | 'replaced'          // a newer request from the same person took its place
+  | 'signed_in'         // the person signed in, so it was no longer needed
+  | 'password_changed'  // the password was changed another way
+  | 'stale'             // link expired 7+ days ago and nobody acted on it
+  | 'send_failed'       // the link email could not be sent
 
 export interface PasswordResetRequestRow {
   request_id:       string
@@ -35,6 +47,7 @@ export interface PasswordResetRequestRow {
   sent_by:          string | null
   sent_at:          string | null
   completed_at:     string | null
+  close_reason:     ResetCloseReason | null
   last_notified_at: string | null
   // OTP path only; null on every 'link' row. otp_sent_at outlives the code being
   // spent or expiring, because it is what the resend cooldown is measured from.

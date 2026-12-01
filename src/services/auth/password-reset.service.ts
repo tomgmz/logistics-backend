@@ -164,7 +164,7 @@ export async function requestPasswordReset(input: {
     // mediated route is a decision to wait for a colleague instead, so the
     // self-service attempt is closed and this becomes an ordinary queue request.
     if (existing && existing.delivery_method === 'otp') {
-      await ResetModel.cancel(existing.request_id).catch((err) =>
+      await ResetModel.cancel(existing.request_id, 'replaced').catch((err) =>
         console.error('[password-reset] could not supersede OTP request', err),
       )
     } else if (existing) {
@@ -493,7 +493,7 @@ async function sendSelfServiceLink(
   // Anything still open is replaced: a queue request (no need to wait any more),
   // an earlier self-service link (only the newest link works), an old code.
   if (existing) {
-    await ResetModel.cancel(existing.request_id).catch((err) =>
+    await ResetModel.cancel(existing.request_id, 'replaced').catch((err) =>
       console.error('[password-reset] could not supersede open request', err),
     )
   }
@@ -514,7 +514,7 @@ async function sendSelfServiceLink(
   try {
     resetUrl = buildResetUrl(token, user.role)
   } catch (err) {
-    await ResetModel.cancel(request.request_id).catch(() => {})
+    await ResetModel.cancel(request.request_id, 'send_failed').catch(() => {})
     throw err
   }
 
@@ -533,7 +533,7 @@ async function sendSelfServiceLink(
   } catch (err) {
     // No email went out, so the row is a dead end; close it. The person can ask
     // again (or the IT Administrator can help) once mail works.
-    await ResetModel.cancel(request.request_id).catch(() => {})
+    await ResetModel.cancel(request.request_id, 'send_failed').catch(() => {})
     throw err
   }
 
@@ -563,7 +563,16 @@ export async function cancelRequest(
     throw new Error('A reset link was just sent for this request and is still valid, so it can no longer be rejected.')
   }
 
-  const cancelled = await ResetModel.cancel(requestId, ['pending', 'expired'])
+  // A waiting request is rejected; one whose link already ran out is dismissed.
+  // The write is guarded on the status read here, so a send landing in between
+  // fails it instead of storing the wrong reason (and a completed or already
+  // closed request matches neither, so it is left alone).
+  const isWaiting = request.status === 'pending'
+  const cancelled = await ResetModel.cancel(
+    requestId,
+    isWaiting ? 'rejected' : 'dismissed',
+    isWaiting ? ['pending'] : ['expired'],
+  )
   if (!cancelled) {
     const now = await ResetModel.findById(requestId)
     throw new Error(
@@ -577,7 +586,7 @@ export async function cancelRequest(
     user_id:     actor.user_id,
     log_type:    'auth',
     action:      'password_reset_cancelled',
-    description: `Reset request ${requestId} for ${request.email} cancelled`,
+    description: `Reset request ${requestId} for ${request.email} cancelled (${cancelled.close_reason})`,
   })
 
   return cancelled

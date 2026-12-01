@@ -1231,6 +1231,7 @@ try {
       otp_hash: method === 'otp' && status === 'sent' ? crypto.randomBytes(30).toString('hex') : null,
       otp_expires_at: method === 'otp' && status === 'sent' ? plus(NOW, 10) : null, otp_sent_at: method === 'otp' && status === 'sent' ? ago(2) : null,
       completed_at: status === 'completed' ? ago(60 * (i * 2) - 30) : null,
+      close_reason: status === 'cancelled' ? pick(['rejected', 'replaced', 'signed_in'], i) : null,
     })
   }
 

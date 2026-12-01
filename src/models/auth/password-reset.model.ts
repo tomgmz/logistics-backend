@@ -2,6 +2,7 @@ import { supabase } from '../../lib/supabase.js'
 import {
   PasswordResetQueueItem,
   PasswordResetRequestRow,
+  ResetCloseReason,
   ResetHandlerGroup,
   ResetRequestStatus,
 } from '../../types/password-reset.types.js'
@@ -180,12 +181,13 @@ export async function markCompleted(requestId: string): Promise<PasswordResetReq
  */
 export async function cancel(
   requestId: string,
+  reason:    ResetCloseReason,
   statuses:  ResetRequestStatus[] = CANCELLABLE_STATUSES,
 ): Promise<PasswordResetRequestRow | null> {
   const nowIso = new Date().toISOString()
   const { data, error } = await supabase
     .from('password_reset_requests')
-    .update({ status: 'cancelled', token_hash: null, updated_at: nowIso })
+    .update({ status: 'cancelled', close_reason: reason, token_hash: null, updated_at: nowIso })
     .eq('request_id', requestId)
     .in('status', statuses)
     .select()
@@ -202,12 +204,13 @@ export async function cancel(
  */
 export async function closeAllForUser(
   userId:   string,
+  reason:   ResetCloseReason,
   statuses: ResetRequestStatus[] = CANCELLABLE_STATUSES,
 ): Promise<PasswordResetRequestRow[]> {
   const nowIso = new Date().toISOString()
   const { data, error } = await supabase
     .from('password_reset_requests')
-    .update({ status: 'cancelled', token_hash: null, otp_hash: null, updated_at: nowIso })
+    .update({ status: 'cancelled', close_reason: reason, token_hash: null, otp_hash: null, updated_at: nowIso })
     .eq('user_id', userId)
     .in('status', statuses)
     .select()
@@ -223,7 +226,7 @@ export async function closeAllForUser(
 export async function closeExpiredBefore(before: Date): Promise<PasswordResetRequestRow[]> {
   const { data, error } = await supabase
     .from('password_reset_requests')
-    .update({ status: 'cancelled', token_hash: null, otp_hash: null, updated_at: new Date().toISOString() })
+    .update({ status: 'cancelled', close_reason: 'stale', token_hash: null, otp_hash: null, updated_at: new Date().toISOString() })
     .eq('status', 'expired')
     .lt('updated_at', before.toISOString())
     .select()
