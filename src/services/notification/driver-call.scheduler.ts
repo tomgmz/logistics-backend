@@ -10,10 +10,12 @@ import { logSystem, logSystemError } from '../../lib/log-system.js'
  *
  * The call time is the one operations set in the Trip Planner
  * (`bookings.driver_call_time`): when the driver should start the delivery so
- * the truck is at the pickup point by the client's pick-up time. It is never
- * the client's time (user 2026-11-26): with none set there is no reminder (the
- * booking's progress shows the step as missing). Not a gate: the driver may
- * start earlier, and a booking already started is not reminded at all.
+ * the truck is at the pickup point by the client's pick-up time. With none set
+ * (user 2026-12-02) the same two reminders count down to the client's pick-up
+ * time instead, worded as the pick-up time, not a leave time; setting a driver
+ * call time later moves the instant, so the new time gets its own pair. Not a
+ * gate: the driver may start earlier, and a booking already started is not
+ * reminded at all.
  *
  * Once per call instant and stage: `driver_call_early_reminder_for` (3 hours)
  * and `driver_call_reminder_for` (1 hour) hold the instant each reminder went
@@ -93,8 +95,12 @@ export async function runDriverCallTick(now = new Date()): Promise<number> {
 
   for (const row of rows) {
     // The driver's call has its own day (the booking day or any day before).
-    if (!row.driver_call_time) continue
-    const at = callAt(row.driver_call_date ?? row.schedule_date, row.driver_call_time)
+    // With none set, the reminders count down to the client's pick-up time
+    // instead (user 2026-12-02), so a driver is never left unreminded.
+    const byPickup = !row.driver_call_time
+    const at = byPickup
+      ? callAt(row.schedule_date, row.call_time)
+      : callAt(row.driver_call_date ?? row.schedule_date, row.driver_call_time)
     if (!at) continue
 
     const left = at.getTime() - now.getTime()
@@ -114,6 +120,7 @@ export async function runDriverCallTick(now = new Date()): Promise<number> {
         callTimeLabel: formatClock(at),
         minutesLeft:   Math.max(1, Math.round(left / MINUTE_MS)),
         pickupTimeLabel: pickupLabel(row.schedule_date, row.call_time),
+        byPickupTime:  byPickup,
       })
       await BookingModel.markDriverCallReminded(row.booking_id, at, final ? 'final' : 'early')
       sent++

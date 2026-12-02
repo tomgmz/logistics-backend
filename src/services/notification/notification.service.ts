@@ -523,8 +523,15 @@ function copyFor(
       }
     case 'driver_call_reminder':
       return {
-        title: `Call time in ${callLeftLabel(extra?.minutesLeft)}`,
-        body:  `Leave for the pickup point for booking ${label} at ${extra?.callTimeLabel ?? 'your call time'}` +
+        title: extra?.byPickupTime
+          ? `Pick-up in ${callLeftLabel(extra?.minutesLeft)}`
+          : `Call time in ${callLeftLabel(extra?.minutesLeft)}`,
+        body:  extra?.byPickupTime
+          ? `The truck for booking ${label} must be at the pickup point` +
+            `${booking.origin ? ` (${booking.origin})` : ''} by the client's pick-up time, ` +
+            `${extra?.callTimeLabel ?? 'today'}. No leave time has been set yet: leave early enough ` +
+            'to be there on time, or ask the office. You can start earlier if you are ready.'
+          : `Leave for the pickup point for booking ${label} at ${extra?.callTimeLabel ?? 'your call time'}` +
                `${booking.origin ? ` (${booking.origin})` : ''}` +
                (extra?.pickupTimeLabel ? ` so you are there by the client's pick-up time, ${extra.pickupTimeLabel}` : '') +
                '. You can start earlier if you are ready.',
@@ -646,6 +653,8 @@ export interface NotifyExtra {
   minutesLeft?:   number
   /** The client's pick-up time ("8:00 AM"), next to the driver's call time. */
   pickupTimeLabel?: string
+  /** driver_call_reminder with no driver call time: counted down to the client's pick-up time. */
+  byPickupTime?: boolean
   // For the pause-continuation stages: the day the delivery continues ("Oct 26, 2026").
   continuationDate?: string
   // pause_unresolved_gm: it is about a driver's unanswered "Ready to continue".
