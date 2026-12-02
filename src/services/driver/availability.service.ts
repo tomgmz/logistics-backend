@@ -119,12 +119,17 @@ export interface DriverAvailabilityMonth {
   // The days of this month the driver may change right now (see
   // `editableDays`). Every other day is shown but cannot be ticked or unticked.
   editable: string[]
-  // True when this week (Sunday to Saturday) already has a ticked day, so the
-  // whole week is fixed.
+  // Days of this month the driver already has a delivery on (main or second
+  // driver). Fixed: the app shows them and says why they can't be changed.
+  booked: string[]
+  // The last day that can be set: one month from today.
+  window_to: string
+  // Always false now (there is no weekly lock any more). Still sent so an
+  // older app that reads it keeps working.
   week_locked: boolean
-  // Only on a read of the current month: next month, when its first week is open
-  // (from the second-to-last week of this month), so the app can show it on the
-  // same calendar without a second round trip. null otherwise.
+  // Only on a read of the current month: next month, whose days up to
+  // `window_to` are open, so the app can show it on the same calendar without a
+  // second round trip. null otherwise.
   next: DriverAvailabilityMonth | null
 }
 
@@ -133,23 +138,18 @@ const DAY_PATTERN   = /^\d{4}-\d{2}-\d{2}$/
 
 /* ── What the driver may change, and when ───────────────────────────────────
  *
- * Weeks run Sunday to Saturday, the rows of the calendar the driver sees.
+ *   1. A rolling one-month window: from today up to the same date next month
+ *      (Dec 2 → Jan 2). Each day that passes opens one more day at the far
+ *      end. When next month is shorter, the window ends on its last day
+ *      (Jan 31 → Feb 28/29).
+ *   2. Inside the window every day can be ticked or unticked, except a day the
+ *      driver already has a delivery on (as main or second driver, booking not
+ *      cancelled). Operations has planned around that day, so the driver calls
+ *      the Operations Manager instead of dropping it in the app.
  *
- *   1. This month, today onward, can be set.
- *   2. Next month opens one week early: from the second-to-last week (row) of
- *      this month, the driver can also set next month's first week (the days of
- *      next month in the row that holds its 1st). The rest of next month opens
- *      on the 1st. Operations plans a week ahead, so the driver's answer for the
- *      start of next month has to be in before that week arrives.
- *   3. Once this week has a ticked day, this week is fixed: nothing in it can be
- *      added or removed. Operations assigns against those days, so a driver
- *      cannot pull out of a day mid-week from the app (they call the Operations
- *      Manager instead). A driver with nothing ticked this week can still add a
- *      day; that first save then fixes the week.
- *
- * Industry practice: shift schedulers (When I Work, Deputy, Homebase) lock
- * availability changes inside a notice window and only open the schedule a set
- * time ahead; this is the same idea with a one-week window.
+ * Industry practice: shift schedulers (When I Work, Deputy, Homebase) let staff
+ * set availability a set period ahead and lock it only where a shift is
+ * already scheduled; changes to a scheduled shift go through the manager.
  */
 
 function addDays(day: string, n: number): string {
@@ -158,75 +158,68 @@ function addDays(day: string, n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-/** The Sunday that starts `day`'s calendar row. */
-function weekStart(day: string): string {
-  return addDays(day, -new Date(`${day}T00:00:00Z`).getUTCDay())
+/** The same date one month later, clamped to the end of a shorter month. */
+function addOneMonth(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const year  = m === 12 ? y + 1 : y
+  const month = m === 12 ? 1 : m + 1
+  const last  = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
 }
 
 export interface AvailabilityWindow {
-  today:          string
-  currentMonth:   string
-  nextMonth:      string
-  // This week, Sunday to Saturday (may run into next month).
-  weekFrom:       string
-  weekTo:         string
-  // The day next month's first week opens: the Sunday of this month's
-  // second-to-last row.
-  nextOpensOn:    string
-  nextMonthOpen:  boolean
-  // Last day of next month's first week (the Saturday of the row with its 1st).
-  nextFirstWeekTo: string
+  today:        string
+  // The last day that can be set: one month from today.
+  windowTo:     string
+  currentMonth: string
+  nextMonth:    string
 }
 
 export function availabilityWindow(today: string = phDay()): AvailabilityWindow {
-  const currentMonth = today.slice(0, 7)
+  const currentMonth  = today.slice(0, 7)
   const { nextFirst } = monthRange(currentMonth)
-  const lastDay      = addDays(nextFirst, -1)
-  const nextOpensOn  = addDays(weekStart(lastDay), -7)
-  const weekFrom     = weekStart(today)
   return {
     today,
+    windowTo:  addOneMonth(today),
     currentMonth,
-    nextMonth:       nextFirst.slice(0, 7),
-    weekFrom,
-    weekTo:          addDays(weekFrom, 6),
-    nextOpensOn,
-    nextMonthOpen:   today >= nextOpensOn,
-    nextFirstWeekTo: addDays(weekStart(nextFirst), 6),
+    nextMonth: nextFirst.slice(0, 7),
   }
 }
 
 /** The days of `month` the driver may change now, ascending. */
-export function editableDays(month: string, w: AvailabilityWindow, weekLocked: boolean): string[] {
+export function editableDays(month: string, w: AvailabilityWindow, booked: Set<string>): string[] {
   const { first, nextFirst } = monthRange(month)
-  let to: string
-  if (month === w.currentMonth)                  to = addDays(nextFirst, -1)
-  else if (month === w.nextMonth && w.nextMonthOpen) to = w.nextFirstWeekTo
-  else return []
+  const lastOfMonth = addDays(nextFirst, -1)
+  const from = first > w.today ? first : w.today
+  const to   = lastOfMonth < w.windowTo ? lastOfMonth : w.windowTo
 
   const out: string[] = []
-  for (let day = first > w.today ? first : w.today; day <= to; day = addDays(day, 1)) {
-    if (weekLocked && day >= w.weekFrom && day <= w.weekTo) continue
-    out.push(day)
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    if (!booked.has(day)) out.push(day)
   }
   return out
 }
 
-/** Whether this week (Sunday to Saturday) already has a ticked day. */
-async function weekIsLocked(driverId: string, w: AvailabilityWindow): Promise<boolean> {
-  const { count, error } = await supabase
-    .from('driver_availability_days')
-    .select('available_on', { count: 'exact', head: true })
-    .eq('driver_id', driverId)
-    .gte('available_on', w.weekFrom)
-    .lte('available_on', w.weekTo)
+/**
+ * The days from today to the end of the window that the driver already has a
+ * delivery on, as main or second driver. A cancelled booking doesn't count.
+ */
+async function bookedDays(driverId: string, w: AvailabilityWindow): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('deliveries')
+    .select('bookings!inner ( schedule_date, status )')
+    .or(`driver_id.eq.${driverId},second_driver_id.eq.${driverId}`)
+    .neq('bookings.status', 'cancelled')
+    .gte('bookings.schedule_date', w.today)
+    .lte('bookings.schedule_date', w.windowTo)
   if (error) throw error
-  return (count ?? 0) > 0
-}
 
-function monthName(month: string): string {
-  const [y, m] = month.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })
+  const out = new Set<string>()
+  for (const row of (data ?? []) as any[]) {
+    const b = Array.isArray(row.bookings) ? row.bookings[0] : row.bookings
+    if (b?.schedule_date) out.add(String(b.schedule_date).slice(0, 10))
+  }
+  return out
 }
 
 function longDay(day: string): string {
@@ -234,17 +227,16 @@ function longDay(day: string): string {
 }
 
 /** Why `day` cannot be changed now, in the driver's words. */
-function lockedReason(day: string, month: string, w: AvailabilityWindow, weekLocked: boolean): string {
-  if (weekLocked && day >= w.weekFrom && day <= w.weekTo) {
-    return 'You already have days set this week, so this week can no longer be changed. '
-      + 'Call the Operations Manager if you cannot work a day you set.'
+function lockedReason(day: string, w: AvailabilityWindow, booked: Set<string>): string {
+  if (booked.has(day)) {
+    return `You already have a delivery on ${longDay(day)}, so this day can't be changed. `
+      + 'Call the Operations Manager if you cannot make it.'
   }
-  if (month === w.nextMonth) {
-    return w.nextMonthOpen
-      ? `Only the first week of ${monthName(month)} can be set now. The rest opens on ${longDay(`${month}-01`)}.`
-      : `You can set the first week of ${monthName(month)} from ${longDay(w.nextOpensOn)}.`
+  if (day > w.windowTo) {
+    return `You can set days up to ${longDay(w.windowTo)}, one month from today. `
+      + 'One more day opens each day.'
   }
-  return 'You can only set days for this month and, near the end of the month, the first week of next month.'
+  return 'This day cannot be changed now.'
 }
 
 /** Half-open [first, nextFirst) bounds of a 'YYYY-MM' month. */
@@ -280,15 +272,17 @@ async function readMonth(
   driverId: string,
   month:    string,
   w:        AvailabilityWindow,
-  locked:   boolean,
+  booked:   Set<string>,
 ): Promise<DriverAvailabilityMonth> {
   return {
     driver_id:   driverId,
     month,
     days:        await savedDays(driverId, month),
     today:       w.today,
-    editable:    editableDays(month, w, locked),
-    week_locked: locked,
+    editable:    editableDays(month, w, booked),
+    booked:      [...booked].filter((day) => day.startsWith(month)).sort(),
+    window_to:   w.windowTo,
+    week_locked: false,
     next:        null,
   }
 }
@@ -302,11 +296,12 @@ export async function getAvailabilityDays(
   monthRange(month)
 
   const w      = availabilityWindow()
-  const locked = await weekIsLocked(driver.driver_id, w)
+  const booked = await bookedDays(driver.driver_id, w)
+  // The window always runs into next month, so a read of this month carries it.
   const [current, next] = await Promise.all([
-    readMonth(driver.driver_id, month, w, locked),
-    month === w.currentMonth && w.nextMonthOpen
-      ? readMonth(driver.driver_id, w.nextMonth, w, locked)
+    readMonth(driver.driver_id, month, w, booked),
+    month === w.currentMonth
+      ? readMonth(driver.driver_id, w.nextMonth, w, booked)
       : Promise.resolve(null),
   ])
   return { ...current, next }
@@ -338,14 +333,14 @@ export async function setAvailabilityDays(
   }
 
   const w        = availabilityWindow()
-  const locked   = await weekIsLocked(driver.driver_id, w)
-  const editable = new Set(editableDays(month, w, locked))
+  const booked   = await bookedDays(driver.driver_id, w)
+  const editable = new Set(editableDays(month, w, booked))
   const saved    = new Set(await savedDays(driver.driver_id, month))
   const wantedSet = new Set(wanted)
 
   for (const day of new Set([...wanted, ...saved])) {
     if (editable.has(day) || day < w.today) continue
-    if (wantedSet.has(day) !== saved.has(day)) throw new Error(lockedReason(day, month, w, locked))
+    if (wantedSet.has(day) !== saved.has(day)) throw new Error(lockedReason(day, w, booked))
   }
 
   const toInsert = wanted.filter((day) => editable.has(day))
