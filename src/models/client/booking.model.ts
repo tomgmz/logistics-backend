@@ -11,7 +11,6 @@ import {
   BookingWithRelations,
   BookingDestination,
   BookingCargoItem,
-  GmReviewInput,
   OpsAssignInput,
 } from '../../types/client/booking.types.js'
 
@@ -69,6 +68,7 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
   cancelled_at,
   client_closed_at,
   resubmission_count,
+  review_version,
   reference_number,
   estimated_delivery,
   required_volume_cbm,
@@ -741,6 +741,7 @@ async function editPending(
     await client.query(
       `UPDATE bookings
           SET ${columns.map((col, i) => `${col} = $${i + 2}`).join(', ')},
+              review_version = review_version + 1,
               updated_at = now()
         WHERE booking_id = $1`,
       [bookingId, ...params],
@@ -822,6 +823,7 @@ async function resubmit(
               fleet_recheck_day_before_at = NULL,
               fleet_recheck_day_of_at     = NULL,
               resubmission_count          = resubmission_count + 1,
+              review_version              = review_version + 1,
               updated_at                  = now()
         WHERE booking_id = $1
           AND status = 'cancelled'
@@ -886,13 +888,27 @@ async function closeByClient(bookingId: string): Promise<BookingWithRelations | 
   return findById(bookingId)
 }
 
+/**
+ * The client's field-by-field change to a booking still waiting for a decision.
+ * One statement, so the change and the review_version bump land together and
+ * only while the booking is still undecided (same guard as editPending).
+ * Returns null when the guard refused.
+ */
 async function update(bookingId: string, input: UpdateBookingInput): Promise<BookingWithRelations | null> {
-  const { error } = await supabase
-    .from('bookings')
-    .update({ ...input, updated_at: new Date().toISOString() })
-    .eq('booking_id', bookingId)
-
-  if (error) throw error
+  const editable = new Set<string>(BOOKING_INSERT_COLUMNS.filter(
+    (col) => col !== 'client_id' && col !== 'idempotency_key',
+  ))
+  const entries = Object.entries(input).filter(([col, value]) => editable.has(col) && value !== undefined)
+  const { rowCount } = await pool.query(
+    `UPDATE bookings
+        SET ${entries.map(([col], i) => `${col} = $${i + 2}, `).join('')}
+            review_version = review_version + 1,
+            updated_at = now()
+      WHERE booking_id = $1 AND status = 'pending' AND gm_status = 'pending'
+        AND COALESCE(ops_status, 'pending') <> 'assigned'`,
+    [bookingId, ...entries.map(([, value]) => value)],
+  )
+  if (rowCount === 0) return null
   return findById(bookingId)
 }
 
@@ -934,57 +950,83 @@ async function cancelBooking(
   return findById(bookingId)
 }
 
-async function updateGmStatus(
-  bookingId: string,
-  input: GmReviewInput,
-): Promise<BookingWithRelations | null> {
-  const { error } = await supabase
-    .from('bookings')
-    .update({
-      gm_status:        input.gm_status,
-      rejection_reason: input.gm_status === 'rejected' ? input.rejection_reason : null,
-      approval_remarks: input.gm_status === 'approved' ? input.approval_remarks ?? null : null,
-      updated_at:       new Date().toISOString(),
-    })
-    .eq('booking_id', bookingId)
-
-  if (error) throw error
-  return findById(bookingId)
-}
+/** An approver's decision on a booking that still waits for one. */
+export type PendingDecision =
+  | { by: 'gm';    outcome: 'approved'; remarks: string }
+  | { by: 'gm';    outcome: 'rejected'; reason: string }
+  | { by: 'admin'; outcome: 'approved'; remarks: string }
+  | { by: 'admin'; outcome: 'rejected'; reason: string | null; userId: string | null }
 
 /**
- * Store the approver's remarks on a booking the Company Administrator approved
- * on their own authority (the General Manager's go in with updateGmStatus).
+ * Why a decision was not applied: `stale` = the booking changed after the
+ * approver's screen loaded it (the client edited it); `decided` = someone
+ * already decided it (or it was assigned); `missing` = no such booking.
  */
-async function setApprovalRemarks(bookingId: string, remarks: string): Promise<void> {
-  const { error } = await supabase
-    .from('bookings')
-    .update({ approval_remarks: remarks, updated_at: new Date().toISOString() })
-    .eq('booking_id', bookingId)
-
-  if (error) throw error
-}
+export type DecideResult = 'applied' | 'stale' | 'decided' | 'missing'
 
 /**
- * Set the GM stage without reading the booking back.
+ * Apply a General Manager or Company Administrator decision in ONE statement,
+ * only if the booking is still undecided AND still on the review_version the
+ * approver's screen showed (optimistic concurrency, like ETag / If-Match).
  *
- * `updateGmStatus` returns the whole booking with its ten embedded relations —
- * a select measured at ~210 ms — and two of its three callers discard that
- * entirely: they only need the stage recorded before they move on. This is the
- * same write without the read.
+ * The screen lock normally keeps the client and a second approver out while the
+ * booking is open, but a lock lapses and fails open when its table is missing;
+ * this is the guard that does not. The status, the stage and the remarks change
+ * together, so a decision can never land half-way or twice.
  */
-async function setGmStatus(bookingId: string, input: GmReviewInput): Promise<void> {
-  const { error } = await supabase
-    .from('bookings')
-    .update({
-      gm_status:        input.gm_status,
-      rejection_reason: input.gm_status === 'rejected' ? input.rejection_reason : null,
-      approval_remarks: input.gm_status === 'approved' ? input.approval_remarks ?? null : null,
-      updated_at:       new Date().toISOString(),
-    })
-    .eq('booking_id', bookingId)
+async function decidePending(
+  bookingId: string,
+  expectedVersion: number,
+  decision: PendingDecision,
+): Promise<DecideResult> {
+  let set: string
+  let params: unknown[]
+  if (decision.by === 'gm' && decision.outcome === 'approved') {
+    set = `gm_status = 'approved', approval_remarks = $3, rejection_reason = NULL, status = 'approved'`
+    params = [decision.remarks]
+  } else if (decision.by === 'gm' && decision.outcome === 'rejected') {
+    set = `gm_status = 'rejected', rejection_reason = $3, approval_remarks = NULL, status = 'cancelled'`
+    params = [decision.reason]
+  } else if (decision.outcome === 'approved') {
+    // The Company Administrator on their own authority: the GM stage is closed
+    // with it so the record reads consistently (see updateBookingStatusService).
+    set = `status = 'approved', approval_remarks = $3,
+           gm_status = CASE WHEN gm_status = 'pending' THEN 'approved' ELSE gm_status END`
+    params = [decision.remarks]
+  } else {
+    // A Company Administrator rejection is stamped on cancelled_by, never on
+    // gm_status: the General Manager may never have seen it.
+    set = `status = 'cancelled', rejection_reason = $3, cancelled_by = $4, cancelled_at = now()`
+    params = [decision.reason, decision.userId]
+  }
+  const gmGuard = decision.by === 'gm' ? `AND gm_status = 'pending'` : ''
 
-  if (error) throw error
+  const { rowCount } = await pool.query(
+    `UPDATE bookings
+        SET ${set},
+            review_version = review_version + 1,
+            updated_at = now()
+      WHERE booking_id = $1 AND review_version = $2
+        AND status = 'pending' ${gmGuard}
+        AND COALESCE(ops_status, 'pending') <> 'assigned'`,
+    [bookingId, expectedVersion, ...params],
+  )
+  if (rowCount && rowCount > 0) return 'applied'
+
+  // Not applied: say why, from the row as it stands now.
+  const { rows } = await pool.query<{
+    status: string; gm_status: string | null; ops_status: string | null; review_version: number
+  }>(
+    `SELECT status::text AS status, gm_status::text AS gm_status, ops_status::text AS ops_status, review_version
+       FROM bookings WHERE booking_id = $1`,
+    [bookingId],
+  )
+  const row = rows[0]
+  if (!row) return 'missing'
+  const undecided = row.status === 'pending'
+    && (decision.by !== 'gm' || row.gm_status === 'pending')
+    && (row.ops_status ?? 'pending') !== 'assigned'
+  return undecided ? 'stale' : 'decided'
 }
 
 /**
@@ -1593,9 +1635,7 @@ export const BookingModel = {
   editPending,
   findRevisions,
   closeByClient,
-  updateGmStatus,
-  setGmStatus,
-  setApprovalRemarks,
+  decidePending,
   updateOpsStatus,
   markFleetRecheckSent,
   setDriverCallTime,

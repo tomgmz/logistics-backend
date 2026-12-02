@@ -7,6 +7,7 @@
 
 export type NotificationType =
   | 'booking.gm_pending'           // new booking -> GMs (+ GM proxies) + admins
+  | 'booking.pending_changed'      // client changed a booking still awaiting a decision -> GMs + admins
   | 'booking.rejected_gm'          // GM rejected -> client
   | 'booking.rejected_admin'       // admin rejected outright -> client
   | 'booking.approved_gm'          // GM approved -> client
@@ -137,6 +138,7 @@ export interface CreateNotificationInput {
 // The approval stages that trigger a notification fan-out.
 export type NotificationStage =
   | 'gm_pending'
+  | 'pending_changed'
   | 'rejected_gm'
   | 'rejected_admin'
   | 'approved_gm'

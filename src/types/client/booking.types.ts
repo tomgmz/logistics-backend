@@ -153,6 +153,8 @@ export interface Booking {
   client_closed_at?:      Date | null
   /** How many times the client corrected and resubmitted a rejected booking. */
   resubmission_count?:    number | null
+  /** Goes up when the client changes the booking or it is decided (BookingModel.decide). */
+  review_version?:        number | null
   reference_number?:      string | null
 
   required_volume_cbm?:   number | null
@@ -276,6 +278,8 @@ export interface GmReviewInput {
   gm_status:         Exclude<GmStatus, 'pending'>
   rejection_reason?: string
   approval_remarks?: string
+  /** The booking's review_version as the General Manager's screen showed it. */
+  expected_version?: number
 }
 
 export interface OpsAssignInput {

@@ -233,6 +233,9 @@ export const updateBookingStatusSchema = z.object({
   // The administrator's remarks when approving. Required by the service only
   // when this call actually approves a pending booking.
   approval_remarks: z.string().trim().min(1).max(500).optional(),
+  // The booking's review_version as the caller's screen showed it; required by
+  // the service to approve or reject a pending booking (409 when it moved).
+  expected_version: z.number().int().min(1).optional(),
 })
 
 
@@ -248,6 +251,9 @@ export const gmReviewSchema = z.object({
   gm_status:        z.enum(['approved', 'rejected']),
   rejection_reason: z.string().min(1).optional(),
   approval_remarks: z.string().trim().min(1).max(500).optional(),
+  // The booking's review_version as the General Manager's screen showed it
+  // (required by the service; a screen without it is told to reload).
+  expected_version: z.number().int().min(1).optional(),
 }).refine(
   (data) => data.gm_status !== 'rejected' || !!data.rejection_reason?.trim(),
   { message: 'Remarks explaining the rejection are required', path: ['rejection_reason'] }

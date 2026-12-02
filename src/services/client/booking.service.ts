@@ -1,4 +1,4 @@
-import { BookingModel } from '../../models/client/booking.model.js'
+import { BookingModel, type DecideResult } from '../../models/client/booking.model.js'
 import { pool } from '../../lib/database.js'
 import {
   CreateBookingRequest,
@@ -433,6 +433,9 @@ async function routeNewBookingToGm(
   }
 }
 
+/** A client change to a booking that was already decided. Points nowhere else: approved is final. */
+const BOOKING_NOT_EDITABLE = 'This booking has already been reviewed and can no longer be changed.'
+
 export async function updateBookingService(
   bookingId: string,
   input: UpdateBookingInput,
@@ -445,15 +448,16 @@ export async function updateBookingService(
 
   // A client may change a booking only while it still waits for the General
   // Manager: no decision yet and nobody assigned. After that, operations have
-  // planned the day, vehicle and driver around it (Lalamove / Grab Express: no
-  // edits once accepted; ask support). Changes then go through a ticket. A
-  // rejected booking has its own Edit & Resubmit (POST /:id/resubmit).
+  // planned the day, vehicle and driver around it. An approved booking is final
+  // (user 2026-12-03, the client's rule: no take-backs), so the message points
+  // nowhere else. A rejected booking has its own Edit & Resubmit
+  // (POST /:id/resubmit).
   if (existing.status !== 'pending' || existing.gm_status !== 'pending') {
-    throw conflict('This booking has already been reviewed, so it can no longer be changed here. Open a support ticket to ask for a change.')
+    throw conflict(BOOKING_NOT_EDITABLE)
   }
   const crew = await crewOnBooking(bookingId)
   if (crew.driver_id || crew.truck_id) {
-    throw conflict('A vehicle and driver are already assigned to this booking, so it can no longer be changed here. Open a support ticket to ask for a change.')
+    throw conflict('A vehicle and driver are already assigned to this booking, so it can no longer be changed.')
   }
 
   if (input.schedule_date) {
@@ -461,7 +465,8 @@ export async function updateBookingService(
   }
 
   const booking = await BookingModel.update(bookingId, input)
-  if (!booking) throw new Error('Failed to update booking')
+  // The General Manager decided between the read above and the write.
+  if (!booking) throw conflict(BOOKING_NOT_EDITABLE)
 
   // The driver's call time was set against the old start; a new day or start
   // time could leave it after the start (or two days early). Clear it so the
@@ -487,6 +492,7 @@ export async function updateBookingService(
     description: `Booking ${bookingRef(booking)} updated`,
 
   })
+  void notifyStage('pending_changed', booking)
 
   return booking
 }
@@ -502,6 +508,9 @@ export async function updateBookingStatusService(
   // The administrator's remarks when approving. Required to approve, and shown
   // in the client's and the admin transaction history.
   approvalRemarks?: string | null,
+  // The booking's review_version as the caller's screen showed it. Required to
+  // approve or reject a pending booking.
+  expectedVersion?: number | null,
 ): Promise<BookingWithRelations> {
   const existing = await BookingModel.findById(bookingId)
   if (!existing) throw new Error(`Booking with ID ${bookingId} not found`)
@@ -538,18 +547,41 @@ export async function updateBookingStatusService(
   }
 
   // Approving is a decision with remarks, same as rejecting. Checked before any
-  // write, matching the condition of the approval branch below.
-  const approving = status === 'approved' && existing.status !== 'approved' && existing.ops_status !== 'assigned'
+  // write. Only a pending booking can be approved (the order check above stops
+  // every other way back to 'approved').
+  const decidingPending = existing.status === 'pending' && (status === 'approved' || status === 'cancelled')
+  const approving = decidingPending && status === 'approved'
   if (approving && !approvalRemarks?.trim()) {
     throw new Error("Cannot change status to 'approved' without remarks. Add remarks to approve the booking.")
   }
 
-  // A cancellation is a decision with an author: record who made it and why, so
-  // the client can be told the reason and the record shows it was the
-  // administrator — not the general manager, who may never have seen it.
-  const booking = status === 'cancelled'
-    ? await BookingModel.cancelBooking(bookingId, { reason: rejectionReason, cancelledBy: userId })
-    : await BookingModel.updateStatus(bookingId, status)
+  let booking: BookingWithRelations | null
+  if (decidingPending) {
+    // The Company Administrator's own decision on a waiting booking: applied in
+    // one step, and only on the version their screen showed (the client may
+    // have edited it after their screen loaded).
+    const result = await BookingModel.decidePending(
+      bookingId,
+      requireExpectedVersion(expectedVersion, bookingId, userId),
+      approving
+        ? { by: 'admin', outcome: 'approved', remarks: approvalRemarks!.trim() }
+        : { by: 'admin', outcome: 'rejected', reason: rejectionReason ?? null, userId: userId ?? null },
+    )
+    refuseUnlessApplied(result, bookingId, userId)
+    booking = await BookingModel.findById(bookingId)
+  } else {
+    // Any other move (an operational cancel of an approved or assigned booking,
+    // a lifecycle step): refused when the screen that asked for it is behind.
+    if (expectedVersion != null && (existing.review_version ?? 1) !== expectedVersion) {
+      refuseUnlessApplied('stale', bookingId, userId)
+    }
+    // A cancellation is a decision with an author: record who made it and why, so
+    // the client can be told the reason and the record shows it was the
+    // administrator — not the general manager, who may never have seen it.
+    booking = status === 'cancelled'
+      ? await BookingModel.cancelBooking(bookingId, { reason: rejectionReason, cancelledBy: userId })
+      : await BookingModel.updateStatus(bookingId, status)
+  }
   if (!booking) throw new Error('Failed to update booking status')
 
   logEvent({
@@ -563,14 +595,9 @@ export async function updateBookingStatusService(
   })
 
   // Approving the booking via the top-level status control hands it to
-  // operations: clear a still-pending GM stage so the record is consistent, then
-  // notify the operations manager to select a vehicle and driver.
+  // operations (decidePending already closed a still-pending GM stage and stored
+  // the remarks), so notify the operations manager to select a vehicle and driver.
   if (approving) {
-    if (existing.gm_status === 'pending') {
-      await BookingModel.setGmStatus(bookingId, { gm_status: 'approved', approval_remarks: approvalRemarks!.trim() })
-    } else {
-      await BookingModel.setApprovalRemarks(bookingId, approvalRemarks!.trim())
-    }
     // The Company Admin approved it on their own authority; record that it was them.
     await BookingModel.recordDecision(bookingId, 'gm', userId)
     const advanced = await BookingModel.findById(bookingId)
@@ -633,8 +660,8 @@ export async function gmReviewService(
   const existing = await BookingModel.findById(bookingId)
   if (!existing) throw new Error(`Booking with ID ${bookingId} not found`)
 
-  if (existing.gm_status !== 'pending') {
-    throw new Error(`Booking has already been reviewed by the General Manager (status: ${existing.gm_status})`)
+  if (existing.gm_status !== 'pending' || existing.status !== 'pending') {
+    throw conflict(DECISION_TAKEN)
   }
   if (input.gm_status === 'rejected' && !input.rejection_reason?.trim()) {
     throw new Error('Remarks explaining the rejection are required')
@@ -643,10 +670,18 @@ export async function gmReviewService(
     throw new Error('Remarks are required to approve a booking')
   }
 
-  const booking = await BookingModel.updateGmStatus(bookingId, {
-    ...input,
-    approval_remarks: input.approval_remarks?.trim(),
-  })
+  // One step, only on the version the General Manager's screen showed: the
+  // stage, the remarks and the status (approved → operations, rejected →
+  // cancelled) change together.
+  const result = await BookingModel.decidePending(
+    bookingId,
+    requireExpectedVersion(input.expected_version, bookingId, userId),
+    input.gm_status === 'approved'
+      ? { by: 'gm', outcome: 'approved', remarks: input.approval_remarks!.trim() }
+      : { by: 'gm', outcome: 'rejected', reason: input.rejection_reason!.trim() },
+  )
+  refuseUnlessApplied(result, bookingId, userId)
+  const booking = await BookingModel.findById(bookingId)
   if (!booking) throw new Error('Failed to update General Manager status')
   await BookingModel.recordDecision(bookingId, 'gm', userId)
 
@@ -660,18 +695,64 @@ export async function gmReviewService(
   })
 
   if (input.gm_status === 'rejected') {
-    const closed = await BookingModel.updateStatus(bookingId, 'cancelled')
-    void notifyStage('rejected_gm', closed ?? booking, { reason: input.rejection_reason })
-    return closed ?? booking
+    void notifyStage('rejected_gm', booking, { reason: input.rejection_reason })
+    return booking
   }
 
-  // approved: advance the lifecycle to 'approved' (so operations sees it) and
-  // send to operations to select a vehicle and driver.
-  const advanced = await BookingModel.updateStatus(bookingId, 'approved')
-  void notifyStage('ops_pending', advanced ?? booking)
-  void notifyStage('approved_gm', advanced ?? booking, { reason: input.approval_remarks!.trim() })
+  // approved: operations selects a vehicle and driver.
+  void notifyStage('ops_pending', booking)
+  void notifyStage('approved_gm', booking, { reason: input.approval_remarks!.trim() })
 
-  return advanced ?? booking
+  return booking
+}
+
+const DECISION_STALE =
+  'The client changed this booking after you opened it. Check the new details, then decide again.'
+const DECISION_TAKEN =
+  'This booking was already approved or rejected by someone else. Showing it as it is now.'
+const DECISION_RELOAD =
+  'This page is out of date. Reload the booking, then decide again.'
+
+/**
+ * The review_version the approver's screen showed. A screen from before this
+ * check sends none: refused (reload), so nothing is ever approved blind.
+ */
+function requireExpectedVersion(
+  expected: number | null | undefined,
+  bookingId: string,
+  userId?: string | null,
+): number {
+  if (typeof expected === 'number' && Number.isInteger(expected)) return expected
+  logDecisionRefused('no_version', bookingId, userId)
+  throw conflict(DECISION_RELOAD)
+}
+
+/** Turn a decision that did not apply into the 409 / 404 the approver sees. */
+function refuseUnlessApplied(result: DecideResult, bookingId: string, userId?: string | null): void {
+  if (result === 'applied') return
+  if (result === 'missing') throw notFound('Booking not found')
+  logDecisionRefused(result, bookingId, userId)
+  throw conflict(result === 'stale' ? DECISION_STALE : DECISION_TAKEN)
+}
+
+// A refusal is the system's act, not the person's: system log, never audit.
+function logDecisionRefused(
+  why: 'stale' | 'decided' | 'no_version',
+  bookingId: string,
+  userId?: string | null,
+): void {
+  void bookingRefById(bookingId).then((ref) => logSystem({
+    log_level:  'info',
+    event_type: 'db_event',
+    source:     'booking.service',
+    message:    why === 'stale'
+      ? `Decision on booking ${ref} refused: the client changed it after the approver's screen loaded it`
+      : why === 'decided'
+        ? `Decision on booking ${ref} refused: it was already decided`
+        : `Decision on booking ${ref} refused: the screen sent no booking version (out of date)`,
+    metadata:   { action: 'booking_decision_refused', reason: why, booking_id: bookingId },
+    user_id:    userId ?? null,
+  })).catch(() => {})
 }
 
 /**
@@ -749,9 +830,10 @@ export async function resubmitBookingService(
  * The client changes a booking still waiting for the General Manager: the full
  * booking (pickup, date, drop-offs, cargo, attachments), through the same form
  * as a new booking (user 2026-11-27). Once the General Manager approves or
- * rejects it, this is refused: an approved booking changes through a support
- * ticket, a rejected one through Edit & Resubmit (Lalamove / Grab Express: an
- * order can be changed until it is accepted). It stays pending and keeps its
+ * rejects it, this is refused: an approved booking is final (no changes, no
+ * cancellation; the client's rule, 2026-12-03), a rejected one changes through
+ * Edit & Resubmit (Lalamove / Grab Express: an order can be changed until it is
+ * accepted). It stays pending and keeps its
  * place in the General Manager's queue; no change history is kept while pending.
  */
 export async function editPendingBookingService(
@@ -764,7 +846,7 @@ export async function editPendingBookingService(
   if (!existing) throw notFound('Booking not found')
   assertBookingOwnership(existing, viewer)
 
-  const NOT_EDITABLE = 'This booking has already been reviewed, so it can no longer be changed here. Open a support ticket to ask for a change.'
+  const NOT_EDITABLE = BOOKING_NOT_EDITABLE
   if (existing.status !== 'pending' || existing.gm_status !== 'pending') throw conflict(NOT_EDITABLE)
 
   if (!input.destinations || input.destinations.length === 0) {
@@ -800,6 +882,7 @@ export async function editPendingBookingService(
     description: `Booking ${bookingRef(booking)} edited by the client while waiting for approval`,
   })
 
+  void notifyStage('pending_changed', booking)
   void reoptimizeBookingStops(booking)
   return booking
 }

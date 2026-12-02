@@ -217,12 +217,13 @@ export const updateBookingStatus = async (req: Request, res: Response) => {
     const { userId } = getRequestMeta(req)
     const booking = await updateBookingStatusService(
       param(req.params.id), req.body.status, viewerFrom(req), userId, req.body.rejection_reason, req.body.approval_remarks,
+      req.body.expected_version,
     )
     res.status(200).json({ status: 'success', data: booking })
   } catch (error: any) {
     const isNotFound   = error.message.includes('not found')
     const isBadRequest = error.message.includes('Cannot change status')
-    res.status(isNotFound ? 404 : isBadRequest ? 400 : 500).json({ status: 'error', message: error.message })
+    res.status(statusOf(error, 0) || (isNotFound ? 404 : isBadRequest ? 400 : 500)).json({ status: 'error', message: error.message })
   }
 }
 
@@ -244,9 +245,8 @@ export const gmReview = async (req: Request, res: Response) => {
     const booking = await gmReviewService(param(req.params.id), req.body, userId)
     res.status(200).json({ status: 'success', data: booking })
   } catch (error: any) {
-    const status = error.message.includes('not found') ? 404
-      : error.message.includes('already been') ? 409
-      : error.message.includes('required') ? 400 : 500
+    const status = statusOf(error, 0) || (error.message.includes('not found') ? 404
+      : error.message.includes('required') ? 400 : 500)
     res.status(status).json({ status: 'error', message: error.message })
   }
 }
