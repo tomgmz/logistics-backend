@@ -15,12 +15,49 @@ import { pool } from '../../lib/database.js'
 
 export type DropoffProofState = 'missing' | null
 
+/**
+ * A Proof of Delivery / Pickup uploaded for one drop-off or run, shown on the
+ * stop with who uploaded it and when (user 2026-12-02), as fleet systems show a
+ * stop's proof files on the stop itself. `file_url` is an r2:// reference; the
+ * response middleware turns it into a sealed link.
+ */
+export interface ProofDocument {
+  document_id:      string
+  file_url:         string
+  file_name:        string
+  uploaded_at:      string
+  uploaded_by_name: string | null
+  uploaded_by_role: string | null
+}
+
 export interface DropoffProofRow {
   destination_id: string
   sequence_order: number
   address:        string
   status:         string
   proof_state:    DropoffProofState
+  documents:      ProofDocument[]
+}
+
+/** The proof documents counted by POD_SQL / POP_SQL, newest first, with the uploader. */
+function proofDocumentsSql(match: string, type: 'proof_of_delivery' | 'proof_of_pickup'): string {
+  return `
+  COALESCE((
+    SELECT json_agg(json_build_object(
+             'document_id',      d.document_id,
+             'file_url',         d.file_url,
+             'file_name',        COALESCE(d.original_name, regexp_replace(d.file_url, '^.*/', '')),
+             'uploaded_at',      d.uploaded_at,
+             'uploaded_by_name', NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''),
+             'uploaded_by_role', u.role
+           ) ORDER BY d.uploaded_at DESC)
+      FROM documents d
+      LEFT JOIN users u ON u.user_id = d.uploaded_by
+     WHERE ${match}
+       AND d.document_type = '${type}'
+       AND d.archived_at IS NULL
+       AND d.status = 'approved'
+  ), '[]'::json)`
 }
 
 const NO_PHOTO_SQL = `
@@ -41,7 +78,8 @@ export async function findDropoffProof(bookingId: string): Promise<DropoffProofR
   const { rows } = await pool.query<DropoffProofRow & { no_photo: boolean; has_pod: boolean }>(
     `SELECT bd.destination_id, bd.sequence_order, bd.address, bd.status,
             ${NO_PHOTO_SQL} AS no_photo,
-            ${POD_SQL}      AS has_pod
+            ${POD_SQL}      AS has_pod,
+            ${proofDocumentsSql('d.destination_id = bd.destination_id', 'proof_of_delivery')} AS documents
        FROM booking_destinations bd
       WHERE bd.booking_id = $1::uuid
       ORDER BY bd.sequence_order ASC`,
@@ -126,6 +164,7 @@ export interface PickupProofRow {
   /** True when the run has been loaded (picked up), with or without a photo. */
   picked_up:   boolean
   proof_state: PickupProofState
+  documents:   ProofDocument[]
 }
 
 const POP_SQL = `
@@ -137,11 +176,12 @@ const POP_SQL = `
 
 /** Every run of one booking (cancelled ones left out), in order, with its pickup proof state. */
 export async function findPickupProof(bookingId: string): Promise<PickupProofRow[]> {
-  const { rows } = await pool.query<{ trip_id: string; trip_number: number; picked_up: boolean; no_photo: boolean; has_pop: boolean }>(
+  const { rows } = await pool.query<{ trip_id: string; trip_number: number; picked_up: boolean; no_photo: boolean; has_pop: boolean; documents: ProofDocument[] }>(
     `SELECT t.trip_id, t.trip_number,
             t.pickup_proof_at IS NOT NULL                                      AS picked_up,
             (t.pickup_proof_at IS NOT NULL AND t.pickup_proof_photo_url IS NULL) AS no_photo,
-            ${POP_SQL}                                                         AS has_pop
+            ${POP_SQL}                                                         AS has_pop,
+            ${proofDocumentsSql('d.trip_id = t.trip_id', 'proof_of_pickup')}    AS documents
        FROM booking_trips t
       WHERE t.booking_id = $1::uuid AND t.status <> 'cancelled'
       ORDER BY t.trip_number ASC`,
