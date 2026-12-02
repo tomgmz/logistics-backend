@@ -84,8 +84,8 @@ async function listStaff(
 }
 
 /**
- * What each search box names, and only that. Administrators: "Search name,
- * email or phone". Clients and drivers: "Search name, email, phone or
+ * What each search box names, and only that. Administrators and All Users:
+ * "Search name, email or phone". Clients and drivers: "Search name, email, phone or
  * company" (the client's company; a vendor driver's vendor).
  */
 function staffSearchFields(u: any) {
@@ -173,7 +173,8 @@ export async function listDirectory(params: {
       status:  status.length ? status.join(',') : undefined,
       excludeId,
     })
-    return { rows: data.filter((u: any) => matchesWords(search, peopleSearchFields(u))), licenseFlagCount: 0 }
+    // The All Users table has no Company column, so its search skips company/vendor.
+    return { rows: data.filter((u: any) => matchesWords(search, staffSearchFields(u))), licenseFlagCount: 0 }
   }
 
   const peopleTab = tab as Exclude<PeopleTab, 'all'>
