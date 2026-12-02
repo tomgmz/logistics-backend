@@ -332,6 +332,7 @@ export async function clearLockout(userId: string): Promise<boolean> {
       failed_login_attempts: 0,
       lockup_count:          0,
       must_change_password:  false,
+      must_change_reason:    null,
       // The emailed link already proved the mailbox, so no extra code is owed.
       reset_code_required:   false,
       updated_at:            new Date().toISOString(),

@@ -144,6 +144,7 @@ export async function resetPasswordByItAdmin(
     .from('users')
     .update({
       must_change_password:     true,
+      must_change_reason:       'it_reset',
       temp_password_expires_at: expiresAt,
       // The temporary password alone does not sign in: the emailed code is needed too.
       reset_code_required:      true,
@@ -321,7 +322,7 @@ export async function liftInvestigationLock(
       investigation_prior_status: null,
       updated_at:                 new Date().toISOString(),
       ...(reopen ? { status: 'active', locked_until: null, failed_login_attempts: 0, lockup_count: 0 } : {}),
-      ...(temporary ? { must_change_password: true, temp_password_expires_at: temporary.expires_at, reset_code_required: true } : {}),
+      ...(temporary ? { must_change_password: true, must_change_reason: 'it_reset', temp_password_expires_at: temporary.expires_at, reset_code_required: true } : {}),
     })
     .eq('user_id', userId)
     .eq('status', target.status)

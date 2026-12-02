@@ -63,6 +63,8 @@ export interface AuthUser {
   locked_until?:          Date | null
   must_change_password?:  boolean
   temp_password_expires_at?: string | null
+  /** Why must_change_password is on: null = a new account, 'it_reset' = the IT Administrator reset it. */
+  must_change_reason?: 'it_reset' | null
   /** After an IT Administrator reset: the next password sign-in also needs the emailed code. */
   reset_code_required?: boolean
 

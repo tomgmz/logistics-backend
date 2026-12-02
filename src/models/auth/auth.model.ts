@@ -11,7 +11,7 @@ import {
 export async function findUserByEmail(email: string): Promise<AuthUser | null> {
   const { data, error } = await supabase
     .from('users')
-    .select('user_id, email, first_name, last_name, role, status, locked_until, failed_login_attempts, lockup_count, must_change_password, temp_password_expires_at, reset_code_required')
+    .select('user_id, email, first_name, last_name, role, status, locked_until, failed_login_attempts, lockup_count, must_change_password, must_change_reason, temp_password_expires_at, reset_code_required')
     .eq('email', email)
     .single()
 
@@ -31,7 +31,7 @@ export async function clearResetCodeRequired(userId: string): Promise<void> {
 export async function clearMustChangePassword(userId: string): Promise<void> {
   const { error } = await supabase
     .from('users')
-    .update({ must_change_password: false })
+    .update({ must_change_password: false, must_change_reason: null })
     .eq('user_id', userId)
   if (error) throw error
 }
@@ -64,7 +64,7 @@ export async function permanentlyLockUser(userId: string): Promise<void> {
 export async function findUserById(userId: string): Promise<AuthUser | null> {
   const { data, error } = await supabase
     .from('users')
-    .select('user_id, email, first_name, last_name, role, status, must_change_password')
+    .select('user_id, email, first_name, last_name, role, status, must_change_password, must_change_reason')
     .eq('user_id', userId)
     .single()
 
@@ -546,7 +546,7 @@ export async function findUserWithClient(userId: string): Promise<AuthUser | nul
   const { data, error } = await supabase
     .from('users')
     .select(`
-      user_id, email, first_name, last_name, role, status, must_change_password,
+      user_id, email, first_name, last_name, role, status, must_change_password, must_change_reason,
       clients (client_id, company_name, billing_address)
     `)
     .eq('user_id', userId)
@@ -565,7 +565,7 @@ export async function findUserWithDriver(userId: string): Promise<AuthUser | nul
   const { data, error } = await supabase
     .from('users')
     .select(`
-      user_id, email, first_name, last_name, role, status, must_change_password,
+      user_id, email, first_name, last_name, role, status, must_change_password, must_change_reason,
       drivers (driver_id, license_number, license_expiry, status, is_external)
     `)
     .eq('user_id', userId)

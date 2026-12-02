@@ -193,7 +193,7 @@ function generateDeviceFingerprint(userAgent: string): string {
 }
 
 function buildAuthResponse(
-  user: { user_id: string; email: string; first_name: string | null; last_name: string | null; role: UserRole; status: string; must_change_password?: boolean },
+  user: { user_id: string; email: string; first_name: string | null; last_name: string | null; role: UserRole; status: string; must_change_password?: boolean; must_change_reason?: 'it_reset' | null },
   accessToken: string,
   refreshToken: string,
   accessExpiresAt: Date,
@@ -212,6 +212,8 @@ function buildAuthResponse(
       role:                 user.role,
       status:               user.status,
       must_change_password: user.must_change_password ?? false,
+      // The forced-change screen says why: a new account, or an IT reset.
+      must_change_reason:   user.must_change_password ? user.must_change_reason ?? null : null,
     },
     portalUrl: ROLE_PORTAL[user.role as UserRole] ?? '/portal',
   }
