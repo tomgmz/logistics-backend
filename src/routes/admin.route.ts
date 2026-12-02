@@ -4,6 +4,7 @@ import { validate }                  from '../middlewares/validate.middleware.js
 import { lockGuard, fromParam }      from '../lib/record-lock.js'
 import { authenticate, authorize }   from '../middlewares/auth.middleware.js'
 import { stepUpLimiter }              from '../middlewares/rateLimit.middleware.js'
+import { requirePassword }            from '../middlewares/step-up.middleware.js'
 import { createAdminSchema, updateAdminSchema }                       from '../schema/admin/admin.schema.js'
 import { createClientSchema, updateClientSchema }                     from '../schema/admin/client.schema.js'
 import { createDriverSchema, updateDriverSchema }                     from '../schema/admin/driver.schema.js'
@@ -351,23 +352,26 @@ router.get('/it-admins',        authenticate, isItAdmin, ITAdminController.getAl
 // (2026-11-27): status and the successor steps; the service checks they are the
 // active General Manager. Start and cancel stay the IT Administrator's own.
 router.get('/it-admins/handover',                  authenticate, isHandoverHandler, ITAdminController.getHandoverStatus)
-router.post('/it-admins/handover/start',           authenticate, isItAdmin, validate(startHandoverSchema), ITAdminController.startHandover)
-router.post('/it-admins/handover/successor',       authenticate, isHandoverHandler, validate(itAdminSuccessorSchema), ITAdminController.addSuccessor)
-router.post('/it-admins/handover/successor/resend', authenticate, isHandoverHandler, ITAdminController.resendSuccessor)
-router.delete('/it-admins/handover/successor',     authenticate, isHandoverHandler, ITAdminController.replaceSuccessor)
-router.post('/it-admins/handover/cancel',          authenticate, isHandoverHandler, ITAdminController.cancelHandover)
+// Every step below asks the caller to re-enter their own password first
+// (2026-12-03, IT Administrator and General Manager alike): stepUpLimiter caps
+// the guesses, requirePassword checks it and drops it from the body.
+const pw = (action: string) => [stepUpLimiter, requirePassword(action)]
+router.post('/it-admins/handover/start',           authenticate, isItAdmin, ...pw('Start IT Administrator handover'), validate(startHandoverSchema), ITAdminController.startHandover)
+router.post('/it-admins/handover/successor',       authenticate, isHandoverHandler, ...pw('Add replacement IT Administrator'), validate(itAdminSuccessorSchema), ITAdminController.addSuccessor)
+router.post('/it-admins/handover/successor/resend', authenticate, isHandoverHandler, ...pw('Resend replacement sign-in email'), ITAdminController.resendSuccessor)
+router.post('/it-admins/handover/successor/replace', authenticate, isHandoverHandler, ...pw('Replace replacement IT Administrator'), ITAdminController.replaceSuccessor)
+router.post('/it-admins/handover/cancel',          authenticate, isHandoverHandler, ...pw('Cancel IT Administrator handover'), ITAdminController.cancelHandover)
 // The IT Administrator can't be reached (2026-11-27): the General Manager asks
 // to take over (the IT Administrator is emailed and can cancel for 3 days), or,
 // with no IT Administrator on record at all, adds one. The service checks the
 // caller is the active General Manager.
-router.post('/it-admins/handover/takeover',        authenticate, isGm, validate(startTakeoverSchema), ITAdminController.startTakeover)
-router.post('/it-admins/handover/empty-seat',      authenticate, isGm, validate(itAdminSuccessorSchema), ITAdminController.addToEmptySeat)
+router.post('/it-admins/handover/takeover',        authenticate, isGm, ...pw('Take over IT Administrator'), validate(startTakeoverSchema), ITAdminController.startTakeover)
+router.post('/it-admins/handover/empty-seat',      authenticate, isGm, ...pw('Add IT Administrator to empty seat'), validate(itAdminSuccessorSchema), ITAdminController.addToEmptySeat)
 // Immediate revocation (2026-12-01): dismissal or a suspected compromised
-// account. The General Manager re-enters their password (stepUpLimiter caps the
-// guesses); the IT Administrator is suspended at once and the General Manager
+// account. The IT Administrator is suspended at once and the General Manager
 // stands in. Restore undoes it while nobody has confirmed as the new one.
-router.post('/it-admins/handover/revoke',          authenticate, isGm, stepUpLimiter, validate(revokeItAdminSchema), ITAdminController.revokeNow)
-router.post('/it-admins/handover/restore',         authenticate, isGm, ITAdminController.restoreRevoked)
+router.post('/it-admins/handover/revoke',          authenticate, isGm, ...pw('Deactivate IT Administrator'), validate(revokeItAdminSchema), ITAdminController.revokeNow)
+router.post('/it-admins/handover/restore',         authenticate, isGm, ...pw('Activate IT Administrator'), ITAdminController.restoreRevoked)
 // No stand-in to name since 2026-11-27: the General Manager takes over on day 30.
 router.get('/it-admins/:id',    authenticate, isItAdmin, ITAdminController.getITAdminById)
 router.patch('/it-admins/:id',  authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(updateITAdminSchema), ITAdminController.updateITAdmin)

@@ -1,7 +1,6 @@
 import { supabase } from '../../lib/supabase.js'
 import * as ITAdminModel from '../../models/admin/it-admin.model.js'
 import { activateUserWithUnban, banArchivedAuthUser, deactivateUserWithBan, signOutAndBan } from './user-auth-status.service.js'
-import { passwordMatches } from '../auth/auth.service.js'
 import * as WebauthnModel from '../../models/auth/webauthn.model.js'
 import { ITAdminHandover, ITAdminSuccessorInput, StartHandoverInput, UpdateITAdminInput } from '../../types/it-admin.types.js'
 import { logEvent } from '../../lib/log-event.js'
@@ -692,22 +691,15 @@ export async function cancelHandover(actorId: string) {
  * removed at termination. The emergency takeover's 3-day wait stays for an IT
  * Administrator who simply can't be reached.
  *
- * The General Manager confirms with their own password first, so a stolen
- * General Manager session alone cannot lock the IT Administrator out. The IT
+ * The General Manager confirms with their own password first (requirePassword
+ * on the route), so a stolen General Manager session alone cannot lock the IT
+ * Administrator out. The IT
  * Administrator is suspended (deactivated, not archived) so a mistake can be
  * undone with restoreRevokedItAdmin; every Company Administrator is told.
  */
-export async function revokeItAdminNow(input: { reason: string; password: string }, actorId: string) {
+export async function revokeItAdminNow(input: { reason: string }, actorId: string) {
   const gm = await findActiveGm()
   if (!gm || gm.user_id !== actorId) throw coded('Only the General Manager can deactivate the IT Administrator.', 'NOT_GM')
-
-  if (!(await passwordMatches(gm.email, input.password))) {
-    logSystem({
-      log_level: 'warn', event_type: 'auth_event', source: 'it-admin.service',
-      message:   `Deactivate IT Administrator refused: wrong password for General Manager ${gm.email} (${gm.user_id})`,
-    })
-    throw coded('That password is not correct.', 'WRONG_PASSWORD')
-  }
 
   // The IT Administrator to cut off: the one an open (not yet taken over)
   // handover is about, or the seat holder.

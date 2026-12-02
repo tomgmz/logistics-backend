@@ -66,9 +66,6 @@ const HANDOVER_CONFLICTS = new Set([
   'NOT_REVOKED',
 ])
 
-/** Refusals that are the caller's input, not a conflict with the record. */
-const HANDOVER_BAD_INPUT = new Set(['WRONG_PASSWORD'])
-
 /** One handler shape for every handover step. The actor is always the caller. */
 function handoverStep(
   run: (req: Request, actorId: string) => Promise<unknown>,
@@ -82,9 +79,7 @@ function handoverStep(
       res.status(created ? 201 : 200).json({ status: 'success', message, data: data ?? null })
     } catch (err: any) {
       console.error('IT ADMIN HANDOVER ERROR:', err)
-      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409
-        : HANDOVER_BAD_INPUT.has(err?.code) ? 400
-        : statusForError(err)
+      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409 : statusForError(err)
       res.status(status).json({ status: 'error', code: err.code, message: err.message })
     }
   }
@@ -118,7 +113,7 @@ export const startTakeover = handoverStep(
   true,
 )
 export const revokeNow = handoverStep(
-  (req, actor) => ITAdminService.revokeItAdminNow({ reason: req.body.reason, password: req.body.password }, actor),
+  (req, actor) => ITAdminService.revokeItAdminNow({ reason: req.body.reason }, actor),
   'IT Administrator deactivated. You now stand in as IT Administrator.',
 )
 export const restoreRevoked = handoverStep(
