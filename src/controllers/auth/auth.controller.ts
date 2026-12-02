@@ -145,6 +145,12 @@ export async function loginWithPassword(req: Request, res: Response) {
     })
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Invalid credentials'
+    const code    = (err as { code?: unknown })?.code
+    // Not a failure: the password was right and the emailed code is the next step.
+    if (code === 'EMAIL_CODE_REQUIRED') {
+      res.status(401).json({ status: 'error', message, code })
+      return
+    }
     console.error('PASSWORD LOGIN ERROR FULL:', err)
     res.status(401).json({ status: 'error', message })
   }

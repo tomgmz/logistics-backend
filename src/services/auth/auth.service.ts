@@ -709,6 +709,8 @@ export async function verifyOtp(
   await Promise.all([
     AuthModel.markOtpUsed(latestOtp.id),
     AuthModel.resetFailedAttempts(user.user_id),
+    // The emailed code is what an IT Administrator reset was waiting for.
+    ...(user.reset_code_required ? [AuthModel.clearResetCodeRequired(user.user_id)] : []),
   ])
 
   const requestedPlatform = (input.platform ?? 'web') as Platform
@@ -909,6 +911,31 @@ export async function loginWithPassword(
       requestedPlatform === 'mobile'
         ? 'Mobile access is not available for your account type.'
         : 'Web access is not available for your account type.'
+    )
+  }
+
+  // After an IT Administrator reset, the temporary password alone does not open
+  // a session: the code emailed to the account's own address is needed too
+  // (account-security.service.ts; Microsoft 365 keeps MFA after an admin reset).
+  // The password came by phone or in person, the code by email, so a caller who
+  // tricked the help desk, or the IT Administrator, cannot use it alone.
+  if (user.reset_code_required) {
+    await attemptsReset
+    try {
+      await requestOtp({ email })
+    } catch (err) {
+      // A code sent less than a minute ago is still good; anything else is real.
+      if ((err as { code?: string })?.code !== 'OTP_COOLDOWN') throw err
+    }
+    await AuthModel.createLoginHistory({
+      user_id: user.user_id, email,
+      device_info: input.device_info, user_agent: userAgent,
+      attempt_status: 'failed_otp',
+      failure_reason: 'Emailed code required after an IT Administrator password reset',
+    })
+    throw Object.assign(
+      new Error(`For your security, we emailed a 6-digit code to ${email}. Enter it to finish signing in.`),
+      { code: 'EMAIL_CODE_REQUIRED' },
     )
   }
 

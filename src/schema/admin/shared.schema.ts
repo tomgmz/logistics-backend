@@ -60,6 +60,7 @@ export const passwordField = () =>
     .regex(/[A-Z]/, 'Password must include at least one uppercase letter')
     .regex(/[a-z]/, 'Password must include at least one lowercase letter')
     .regex(/[0-9]/, 'Password must include at least one number')
+    .regex(/[^A-Za-z0-9]/, 'Password must include at least one special character (for example ! @ # $)')
 
 const licenseRegex   = /^[A-Z]\d{2}-\d{2}-\d{6}$/
 const licenseMessage = 'Invalid LTO license number format (e.g. A01-23-456789)'

@@ -33,6 +33,8 @@ import { setReportStatusSchema, classifyReportSchema } from '../schema/driver/re
 import * as UserController from '../controllers/admin/fetch-users.controller.js'
 import * as UserRestoreController from '../controllers/admin/user-restore.controller.js'
 import * as PasswordResetController from '../controllers/admin/password-reset.controller.js'
+import * as AccountSecurityController from '../controllers/admin/account-security.controller.js'
+import { investigationLockSchema, liftInvestigationLockSchema, resetPasswordSchema } from '../schema/admin/account-security.schema.js'
 import * as ExternalDriverController from '../controllers/admin/external-driver.controller.js'
 import { requireModule, requireModuleFlag, requireAnyModuleFlag } from '../middlewares/moduleAccess.middleware.js'
 import * as AuditLogController from '../controllers/admin/audit-logs.controller.js'
@@ -373,6 +375,13 @@ router.patch('/it-admins/:id/deactivate', authenticate, isItAdmin, lockGuard('us
 router.patch('/it-admins/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), ITAdminController.activateITAdmin)
 router.delete('/it-admins/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), ITAdminController.deleteITAdmin)
 router.post('/it-admins/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreITAdmin)
+
+// The IT Administrator's account security actions, for every account but their
+// own (account-security.service.ts): a temporary password shown once, and the
+// investigation lock.
+router.post('/users/:id/reset-password',      authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(resetPasswordSchema), AccountSecurityController.resetPassword)
+router.post('/users/:id/investigation-lock',  authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(investigationLockSchema), AccountSecurityController.lockForInvestigation)
+router.post('/users/:id/investigation-lock/lift', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(liftInvestigationLockSchema), AccountSecurityController.liftInvestigationLock)
 
 //Fetch all users
 router.get('/users',       authenticate, isAdmin, UserController.getUsers)

@@ -35,6 +35,8 @@ export async function findAllUsers(query: GetUsersQuery): Promise<GetUsersResult
       phone,
       role,
       status,
+      investigation_locked_at,
+      investigation_reason,
       created_at,
       updated_at,
       last_login_at,

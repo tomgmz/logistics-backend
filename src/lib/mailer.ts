@@ -150,22 +150,26 @@ export function formatManilaTimestamp(iso?: string | null): string {
 const UPPER  = 'ABCDEFGHJKLMNPQRSTUVWXYZ'  // no I, O
 const LOWER  = 'abcdefghjkmnpqrstuvwxyz'    // no i, l, o
 const DIGITS = '23456789'                   // no 0, 1
+// Symbols that read out clearly over the phone and need no escaping in an email
+// or a URL-unsafe context: no quotes, slashes, brackets, & or look-alikes.
+const SYMBOLS = '!@#$%*?'
 
 /** How long a generated password works; mirrors the set_temp_password_expiry DB trigger. */
 export const TEMP_PASSWORD_TTL_DAYS = 7
 
 /**
- * The temporary password in the welcome email: 8 characters, at least one
- * capital, one small letter and one digit, no look-alikes (I/l/1, O/0).
+ * A generated temporary password (welcome email, IT Administrator reset): 8
+ * characters meeting passwordField() -- at least one capital, one small letter,
+ * one digit and one symbol -- with no look-alikes (I/l/1, O/0).
  */
 export function generateSecurePassword(): string {
   const pick = (charset: string, count: number): string[] =>
     Array.from({ length: count }, () => charset[crypto.randomInt(charset.length)])
   const chars = [
-    ...pick(UPPER,  2),
-    ...pick(LOWER,  3),
-    ...pick(DIGITS, 2),
-    ...pick(UPPER + LOWER + DIGITS, 1),
+    ...pick(UPPER,   2),
+    ...pick(LOWER,   3),
+    ...pick(DIGITS,  2),
+    ...pick(SYMBOLS, 1),
   ]
   for (let i = chars.length - 1; i > 0; i--) {
     const j = crypto.randomInt(i + 1)
@@ -689,6 +693,61 @@ Your account may be at risk. Contact us straight away at ${APP_SUPPORT_EMAIL} so
   })
 }
 
+// ── Password reset by the IT Administrator ─────────────────────────────────
+
+export interface PasswordResetByItEmailParams {
+  to:        string
+  firstName: string | null
+  /** When it happened, already formatted for reading (formatManilaTimestamp). */
+  resetAt:   string
+  /** How long the temporary password works. */
+  validDays: number
+}
+
+/**
+ * Tells the account holder the IT Administrator reset their password. The
+ * temporary password is NOT in it: the IT Administrator hands it over in person
+ * or by phone (Microsoft 365 / Google Workspace admin reset pattern), so a
+ * mailbox someone else can read never holds a working password.
+ */
+export async function sendPasswordResetByItEmail(params: PasswordResetByItEmailParams): Promise<void> {
+  const { to, firstName, resetAt, validDays } = params
+  const name   = firstName ?? 'there'
+  const footer = 'This is a security notification sent because your password changed. It cannot be turned off.'
+  const what   = `Your old password no longer works and every device signed in to your account has been signed out. The IT Administrator will give you a temporary password in person or by phone; it works for ${validDays} days. When you sign in with it you will be asked to set your own password straight away.`
+  const never  = 'A reset password is never sent by email, text or chat, and we never ask for yours. If anyone does, do not use it and tell us.'
+
+  const html = layoutHtml({
+    label:     'Password Reset',
+    preheader: `The IT Administrator reset your ${APP_NAME} password on ${resetAt}.`,
+    blocks: [
+      greeting(name),
+      para(`The IT Administrator reset your ${esc(APP_NAME)} password on <strong>${esc(resetAt)}</strong>.`),
+      notice(`<strong>What this means.</strong> ${esc(what)}`, 'ok'),
+      notice(`<strong>If you did not ask for this,</strong> contact us straight away at <a href="mailto:${esc(APP_SUPPORT_EMAIL)}" style="color:#92400e;text-decoration:underline;">${esc(APP_SUPPORT_EMAIL)}</a>. ${esc(never)}`),
+    ],
+    footer,
+  })
+
+  const text = layoutText(`
+Hi ${name},
+
+The IT Administrator reset your ${APP_NAME} password on ${resetAt}.
+
+WHAT THIS MEANS
+${what}
+
+IF YOU DID NOT ASK FOR THIS
+Contact us straight away at ${APP_SUPPORT_EMAIL}. ${never}`, footer)
+
+  await deliver({
+    subject: `Your ${APP_NAME} password was reset by the IT Administrator`,
+    html, text,
+    to:   { email: to, name: firstName },
+    what: 'password reset by IT email',
+  })
+}
+
 // ── Account locked for good ────────────────────────────────────────────────
 
 export interface AccountLockedEmailParams {
@@ -858,21 +917,24 @@ export interface PasswordResetAlertEmailParams {
   role:      string | null
   /** When the change landed, already formatted for reading. */
   changedAt: string
-  /** reset: finished a reset · first_login: replaced the temporary password · change: changed it while signed in */
-  kind?:     'reset' | 'first_login' | 'change'
+  /** reset: finished a reset · first_login: replaced the temporary password · change: changed it while signed in · admin_reset: the IT Administrator issued a temporary password */
+  kind?:     'reset' | 'first_login' | 'change' | 'admin_reset'
   /** Approximate place the change came from; never the IP. Row left out when null. */
   location?: string | null
+  /** Who did it, for admin_reset (name or email of the IT Administrator). Row left out when absent. */
+  resetBy?:  string | null
 }
 
 const PASSWORD_ALERT_COPY = {
   reset:       { heading: 'Password Reset Completed',   sentence: 'successfully reset their',                        subject: 'password reset completed by' },
   first_login: { heading: 'First Sign-in Password Set', sentence: 'replaced their temporary password and set a new', subject: 'first sign-in password set by' },
   change:      { heading: 'Password Changed',           sentence: 'changed their',                                   subject: 'password changed by' },
+  admin_reset: { heading: 'Password Reset by IT',       sentence: 'was given a new temporary',                       subject: 'temporary password issued to' },
 } as const
 
 /** A record that a password changed: no IP, no password, no link. */
 export async function sendPasswordResetAlertEmail(params: PasswordResetAlertEmailParams): Promise<void> {
-  const { userEmail, fullName, role, changedAt, kind = 'reset', location = null } = params
+  const { userEmail, fullName, role, changedAt, kind = 'reset', location = null, resetBy = null } = params
   const copy      = PASSWORD_ALERT_COPY[kind]
   const name      = fullName ?? userEmail
   const roleLabel = role ? (ROLE_LABELS[role] ?? role.replace(/_/g, ' ')) : 'Unknown role'
@@ -882,6 +944,7 @@ export async function sendPasswordResetAlertEmail(params: PasswordResetAlertEmai
     ['Email',      userEmail],
     ['Role',       roleLabel],
     ['Changed on', changedAt],
+    ...(resetBy ? [['Reset by', resetBy] as [string, string]] : []),
     ...(location ? [['Location', `${location} (approximate)`] as [string, string]] : []),
   ]
   const intro = `A user ${copy.sentence} ${APP_NAME} password.`

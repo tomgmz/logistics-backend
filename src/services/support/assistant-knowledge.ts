@@ -194,7 +194,13 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
       'password with "Forgot password"; we email you when that happens, and the IT Administrator is told. ' +
       'Already signed in and want a new password? Open Profile (your name at the bottom of the sidebar) and ' +
       'choose Request Change Password: it goes to the IT Administrator the same way, and after you set the new ' +
-      'password you sign in again on every device. Profile also has your User Guide, a step-by-step PDF written ' +
+      'password you sign in again on every device. A new password needs at least 8 characters with a capital ' +
+      'letter, a small letter, a number and a special character (such as ! @ # $). If you need back in quickly, ' +
+      'you can also call or message us: the IT Administrator can reset your password and give you a temporary ' +
+      'password in person or by phone. You get an email saying your password was reset (the email never contains ' +
+      'the password), and the temporary password works for 7 days. When you sign in with it we also email you a ' +
+      '6-digit code to enter, so the temporary password alone is not enough; then you set your own. A reset password is never sent by email, text or chat, and we never ask for yours; if anyone does, ' +
+      'do not use it and tell us. Profile also has your User Guide, a step-by-step PDF written ' +
       'for your role (the Client guide for clients) that opens in a new tab.',
   },
   {

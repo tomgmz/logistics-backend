@@ -63,6 +63,8 @@ export interface AuthUser {
   locked_until?:          Date | null
   must_change_password?:  boolean
   temp_password_expires_at?: string | null
+  /** After an IT Administrator reset: the next password sign-in also needs the emailed code. */
+  reset_code_required?: boolean
 
   clients?: {
     client_id:       string

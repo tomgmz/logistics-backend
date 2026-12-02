@@ -11,12 +11,21 @@ import {
 export async function findUserByEmail(email: string): Promise<AuthUser | null> {
   const { data, error } = await supabase
     .from('users')
-    .select('user_id, email, first_name, last_name, role, status, locked_until, failed_login_attempts, lockup_count, must_change_password, temp_password_expires_at')
+    .select('user_id, email, first_name, last_name, role, status, locked_until, failed_login_attempts, lockup_count, must_change_password, temp_password_expires_at, reset_code_required')
     .eq('email', email)
     .single()
 
   if (error && error.code !== 'PGRST116') throw error
   return data ?? null
+}
+
+/** The emailed code owed after an IT Administrator reset has been given. */
+export async function clearResetCodeRequired(userId: string): Promise<void> {
+  const { error } = await supabase
+    .from('users')
+    .update({ reset_code_required: false })
+    .eq('user_id', userId)
+  if (error) throw error
 }
 
 export async function clearMustChangePassword(userId: string): Promise<void> {
