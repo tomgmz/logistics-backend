@@ -282,7 +282,17 @@ export async function assignBookingService(
   if (booking) {
     void notifyStage('assigned', booking)
     // A vendor driver may be signed out (no open booking until now): email them.
-    if (input.is_vendor_supplied) emailVendorDriversAssigned([external, externalSecond], booking as any)
+    // Only those new to the booking, as in crew-replacement: one already on it
+    // (main or second, or swapped between the two) can already sign in, and a
+    // "New delivery for you" email on a vehicle or helper change would be wrong.
+    if (input.is_vendor_supplied) {
+      const wasUsers   = new Set([cur?.vendor_driver_user_id].filter(Boolean))
+      const wasDrivers = new Set([cur?.driver_id, cur?.second_driver_id].filter(Boolean))
+      emailVendorDriversAssigned(
+        [external, externalSecond].filter((d) => d && !wasUsers.has(d.userId) && !wasDrivers.has(d.driverId)),
+        booking as any,
+      )
+    }
     const label = nextTruckId
       ? await truckLabel(nextTruckId)
       : input.vendor_vehicle_plate ?? 'A vendor-supplied vehicle'
