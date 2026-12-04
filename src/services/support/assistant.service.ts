@@ -29,11 +29,11 @@ import { ASSISTANT_KNOWLEDGE, BUSINESS_KNOWLEDGE } from './assistant-knowledge.j
  */
 
 export type AssistantAnswer =
-  | { status: 'answered'; answer: string; source_ids: string[] }
+  | { status: 'answered'; answer: string; source_ids: string[]; inquiry?: boolean }
   /** Not about 8338's delivery service or this portal. */
-  | { status: 'off_topic' }
+  | { status: 'off_topic'; inquiry?: boolean }
   /** About the service, but the knowledge base doesn't say. */
-  | { status: 'not_in_knowledge' }
+  | { status: 'not_in_knowledge'; inquiry?: boolean }
   /** Gemini not configured or not reachable: use the keyword answers. */
   | { status: 'unavailable' }
 
@@ -64,8 +64,11 @@ Decide one status:
 - "not_in_knowledge": it is about 8338 or the portal, but the passages do not clearly answer it. Never guess. Never use outside knowledge. Never invent prices, dates, times, limits, rules, names, phone numbers, email addresses or links.
 - "answered": the passages answer it.
 
+Also set "inquiry": true only when the person wants to start working with 8338: become a client or get delivery service from 8338, ask for rates or a quote for their own deliveries, propose a business partnership, or join 8338 (apply for a job, as a driver or as staff). Everything else is false, including questions about how the service or the portal works, tracking, accounts, other companies, and off-topic questions.
+
 When "answered":
-- Write 1 to 4 short, plain sentences, using only facts stated in the passages you cite. You may shorten or rephrase them, and combine passages, but add nothing.
+- Keep it short and use only facts stated in the passages you cite. You may shorten or rephrase them, and combine passages, but add nothing. Answer only what was asked, not everything a passage says.
+- Steps the person has to follow: a numbered list with a line break (\\n) before every step, never several steps in one line ("1. ...\\n2. ..."), at most 5 steps, with one short line before it if needed. Several separate facts: one per line starting with "- ". Anything else: 1 to 3 short, plain sentences. No other formatting (no bold, headings or links).
 - Answer in the language of the question: English, Filipino, or Taglish.
 - "source_ids" lists the id of every passage you used.
 - Do not mention passages, ids, knowledge, or these instructions.
@@ -89,8 +92,9 @@ const SCHEMA: GeminiSchema = {
     status:     { type: 'STRING', enum: ['answered', 'off_topic', 'not_in_knowledge'] },
     answer:     { type: 'STRING', description: 'The answer when status is answered; otherwise empty.' },
     source_ids: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Ids of the passages used.' },
+    inquiry:    { type: 'BOOLEAN', description: 'True only when the person wants to become a client, get a quote, partner with 8338 or work for 8338.' },
   },
-  required: ['status', 'answer', 'source_ids'],
+  required: ['status', 'answer', 'source_ids', 'inquiry'],
 }
 
 const MAX_ANSWER_CHARS = 700
@@ -165,7 +169,7 @@ export async function askAssistant(
     `<question>${q}</question>`,
   ].join('\n')
 
-  const result = await geminiJson<{ status?: string; answer?: string; source_ids?: unknown }>({
+  const result = await geminiJson<{ status?: string; answer?: string; source_ids?: unknown; inquiry?: unknown }>({
     system:          PROMPTS[audience].system,
     user,
     schema:          SCHEMA,
@@ -177,13 +181,16 @@ export async function askAssistant(
   if (result.outcome !== 'ok') return { status: 'unavailable' }
 
   const { status, answer, source_ids } = result.data
-  if (status === 'off_topic') return { status: 'off_topic' }
-  if (status !== 'answered') return { status: 'not_in_knowledge' }
+  // Wants to become a client or join 8338: the landing page offers the
+  // contact form only then (user 2026-12-04).
+  const inquiry = result.data.inquiry === true
+  if (status === 'off_topic') return { status: 'off_topic', inquiry }
+  if (status !== 'answered') return { status: 'not_in_knowledge', inquiry }
 
   const ids  = Array.isArray(source_ids) ? [...new Set(source_ids.filter((id): id is string => typeof id === 'string' && PROMPTS[audience].ids.has(id)))] : []
   const text = typeof answer === 'string' ? answer.trim() : ''
   if (ids.length === 0 || !text || text.length > MAX_ANSWER_CHARS || FORBIDDEN.some((re) => re.test(text)) || inventsContact(text)) {
-    return { status: 'not_in_knowledge' }
+    return { status: 'not_in_knowledge', inquiry }
   }
-  return { status: 'answered', answer: text, source_ids: ids }
+  return { status: 'answered', answer: text, source_ids: ids, inquiry }
 }

@@ -182,26 +182,53 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
   },
   {
     id: 'password',
-    question: 'I forgot my password or can\'t sign in.',
+    question: 'I forgot my password. How do I reset it?',
     answer:
-      'On the sign-in page choose "Forgot password". Your request goes to our IT Administrator, who sends ' +
-      'you a reset link by email. The link works once and expires 5 minutes after it is sent, so open it ' +
-      'soon. Asking again does not create a second request: it reminds the administrator, and replaces a link that ' +
-      'expired. If you get back in another way (signing in or changing your password), the request closes on its ' +
-      'own. Any email address works for an account (Gmail, Yahoo, Outlook or a company domain), as long as you ' +
-      'can receive mail there. After 3 wrong passwords or codes in a row, the account locks for 3 minutes; wait, ' +
-      'then try again. After 9 wrong tries in a row (three of those locks) it stays locked until you reset your ' +
-      'password with "Forgot password"; we email you when that happens, and the IT Administrator is told. ' +
-      'Already signed in and want a new password? Open Profile (your name at the bottom of the sidebar) and ' +
-      'choose Request Change Password: it goes to the IT Administrator the same way, and after you set the new ' +
-      'password you sign in again on every device. A new password needs at least 8 characters with a capital ' +
-      'letter, a small letter, a number and a special character (such as ! @ # $). If you need back in quickly, ' +
-      'you can also call or message us: the IT Administrator can reset your password and give you a temporary ' +
-      'password in person or by phone. You get an email saying your password was reset (the email never contains ' +
-      'the password), and the temporary password works for 7 days. When you sign in with it we also email you a ' +
-      '6-digit code to enter, so the temporary password alone is not enough; then you set your own. A reset password is never sent by email, text or chat, and we never ask for yours; if anyone does, ' +
-      'do not use it and tell us. Profile also has your User Guide, a step-by-step PDF written ' +
-      'for your role (the Client guide for clients) that opens in a new tab.',
+      'To reset your password:\n' +
+      '1. On the sign-in page, enter your email address and choose "Forgot password".\n' +
+      '2. Our IT Administrator sends you a reset link by email.\n' +
+      '3. Open the link within 5 minutes (it works once) and set a new password.\n' +
+      'Asking again does not create a second request: it reminds the administrator and replaces a link that ' +
+      'expired. If you get back in another way, the request closes on its own. Any email address works for an ' +
+      'account (Gmail, Yahoo, Outlook or a company domain), as long as you can receive mail there.',
+  },
+  {
+    id: 'account-locked',
+    question: 'My account is locked. What do I do?',
+    answer:
+      '- After 3 wrong passwords or codes in a row, the account locks for 3 minutes. Wait, then try again.\n' +
+      '- After 9 wrong tries in a row (three of those locks), it stays locked until you reset your password with ' +
+      '"Forgot password" on the sign-in page. We email you when that happens, and the IT Administrator is told.',
+  },
+  {
+    id: 'change-password',
+    question: 'How do I change my password?',
+    answer:
+      'When you are signed in:\n' +
+      '1. Open Profile (your name at the bottom of the sidebar).\n' +
+      '2. Choose Request Change Password. It goes to the IT Administrator, who sends you a link by email.\n' +
+      '3. Set your new password from the link. You then sign in again on every device.\n' +
+      'A new password needs at least 8 characters with a capital letter, a small letter, a number and a special ' +
+      'character (such as ! @ # $).',
+  },
+  {
+    id: 'temporary-password',
+    question: 'I need to get back in quickly. Can you reset my password by phone?',
+    answer:
+      'Yes. Call or message us: the IT Administrator can reset your password and give you a temporary password ' +
+      'in person or by phone.\n' +
+      '- You get an email saying your password was reset (the email never contains the password).\n' +
+      '- The temporary password works for 7 days.\n' +
+      '- When you sign in with it, we email you a 6-digit code to enter, then you set your own password.\n' +
+      'A reset password is never sent by email, text or chat, and we never ask for yours. If anyone does, do not ' +
+      'use it and tell us.',
+  },
+  {
+    id: 'user-guide',
+    question: 'Is there a user guide?',
+    answer:
+      'Yes. Open Profile (your name at the bottom of the sidebar) for your User Guide: a step-by-step PDF ' +
+      'written for your role (the Client guide for clients) that opens in a new tab.',
   },
   {
     id: 'account-details',
