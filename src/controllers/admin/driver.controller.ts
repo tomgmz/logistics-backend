@@ -137,7 +137,7 @@ export async function deleteDriver(req: Request, res: Response) {
 export async function deactivateDriver(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await DriverService.deactivateDriver(param(req.params.id), userId)
+    const data = await DriverService.deactivateDriver(param(req.params.id), userId, req.body.reason)
     res.status(200).json({ status: 'success', message: 'Driver deactivated', data })
   } catch (error: any) {
     const status = error.message.includes('not found') ? 404

@@ -16,41 +16,30 @@ function fail(res: Response, err: unknown): void {
   })
 }
 
+/** A password is in the body: no browser, proxy or service worker keeps it. */
+function noStore(res: Response): void {
+  res.set('Cache-Control', 'no-store')
+  res.set('Pragma', 'no-cache')
+}
+
 /** POST /admin/users/:id/reset-password — returns the temporary password once. */
 export async function resetPassword(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
     const data = await AccountSecurityService.resetPasswordByItAdmin(param(req.params.id), userId!, req.body.verification)
-    // A password is in this body: no browser, proxy or service worker keeps it.
-    res.set('Cache-Control', 'no-store')
-    res.set('Pragma', 'no-cache')
+    noStore(res)
     res.status(200).json({ status: 'success', data })
   } catch (err) {
     fail(res, err)
   }
 }
 
-/** POST /admin/users/:id/investigation-lock { reason } */
-export async function lockForInvestigation(req: Request, res: Response) {
+/** POST /admin/users/:id/activate-with-reset { verification } — activates and returns a temporary password once. */
+export async function activateWithReset(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await AccountSecurityService.lockForInvestigation(param(req.params.id), req.body.reason, userId!)
-    res.status(200).json({ status: 'success', data })
-  } catch (err) {
-    fail(res, err)
-  }
-}
-
-/** POST /admin/users/:id/investigation-lock/lift { reset_password, verification? } — may return a temporary password once. */
-export async function liftInvestigationLock(req: Request, res: Response) {
-  try {
-    const { userId } = getRequestMeta(req)
-    const data = await AccountSecurityService.liftInvestigationLock(param(req.params.id), userId!, {
-      resetPassword: req.body.reset_password,
-      verification:  req.body.verification,
-    })
-    res.set('Cache-Control', 'no-store')
-    res.set('Pragma', 'no-cache')
+    const data = await AccountSecurityService.activateWithPasswordReset(param(req.params.id), userId!, req.body.verification)
+    noStore(res)
     res.status(200).json({ status: 'success', data })
   } catch (err) {
     fail(res, err)

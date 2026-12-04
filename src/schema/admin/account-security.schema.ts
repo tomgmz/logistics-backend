@@ -18,19 +18,14 @@ export const resetPasswordSchema = z.object({
   verification: verificationField,
 })
 
-/** Lift the lock; with reset_password a temporary password is issued too, so a verification is needed. */
-export const liftInvestigationLockSchema = z.object({
-  reset_password: z.boolean().default(false),
-  verification:   verificationField.optional(),
-}).refine((v) => !v.reset_password || !!v.verification, {
-  message: 'Say how you confirmed it is really them.',
-  path:    ['verification'],
-})
-
-/** Lock for investigation: the reason goes on the account and the audit record. */
-export const investigationLockSchema = z.object({
+/**
+ * Deactivate (every role): the IT Administrator says why. It goes on the audit
+ * record, so later it is clear whether an account was switched off for leaving,
+ * leave, or because something is being looked into.
+ */
+export const deactivateSchema = z.object({
   reason: z
-    .string()
+    .string({ message: 'Say why you are deactivating this account.' })
     .trim()
     .min(10, 'Give a reason of at least 10 characters. It goes on the audit record.')
     .max(500, 'Reason is too long'),

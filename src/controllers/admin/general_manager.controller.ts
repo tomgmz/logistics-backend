@@ -59,7 +59,7 @@ export async function deleteGeneralManager(req: Request, res: Response) {
 export async function deactivateGeneralManager(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await GeneralManagerService.deactivateGeneralManager(param(req.params.id), userId)
+    const data = await GeneralManagerService.deactivateGeneralManager(param(req.params.id), userId, req.body.reason)
     res.status(200).json({ status: 'success', message: 'General Manager deactivated', data })
   } catch (error: any) {
     const status = error?.code === 'STANDIN_LOCKED' ? 409

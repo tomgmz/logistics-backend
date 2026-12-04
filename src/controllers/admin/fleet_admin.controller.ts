@@ -54,7 +54,7 @@ export async function deleteFleetAdmin(req: Request, res: Response) {
 export async function deactivateFleetAdmin(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await FleetAdminService.deactivateFleetAdmin(param(req.params.id), userId)
+    const data = await FleetAdminService.deactivateFleetAdmin(param(req.params.id), userId, req.body.reason)
     res.status(200).json({ status: 'success', message: 'Fleet Manager deactivated', data })
   } catch (error: any) {
     const status = error.message.includes('not found') ? 404

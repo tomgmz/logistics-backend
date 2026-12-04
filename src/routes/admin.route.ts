@@ -35,7 +35,7 @@ import * as UserController from '../controllers/admin/fetch-users.controller.js'
 import * as UserRestoreController from '../controllers/admin/user-restore.controller.js'
 import * as PasswordResetController from '../controllers/admin/password-reset.controller.js'
 import * as AccountSecurityController from '../controllers/admin/account-security.controller.js'
-import { investigationLockSchema, liftInvestigationLockSchema, resetPasswordSchema } from '../schema/admin/account-security.schema.js'
+import { deactivateSchema, resetPasswordSchema } from '../schema/admin/account-security.schema.js'
 import * as ExternalDriverController from '../controllers/admin/external-driver.controller.js'
 import { requireModule, requireModuleFlag, requireAnyModuleFlag } from '../middlewares/moduleAccess.middleware.js'
 import * as AuditLogController from '../controllers/admin/audit-logs.controller.js'
@@ -71,9 +71,6 @@ const canEditCrew       = requireAnyModuleFlag(['booking-management', 'vehicle-m
 // destructive action the "All" tier exists for; as a POST it would otherwise
 // only need can_create.
 const canArchiveFleet   = requireModuleFlag('vehicle-management', 'can_delete')
-// Restoring an archived account undoes the archive (a DELETE), so it needs the
-// same "All" tier; as a POST, moduleGuard alone would ask only for can_create.
-const canRestoreUsers   = requireModuleFlag('user-management', 'can_delete')
 
 // Role groups
 const isAdmin = authorize('admin', 'it_admin')
@@ -133,10 +130,10 @@ router.get('/admins',        authenticate, isAdmin, AdminController.getAllAdmins
 router.get('/admins/:id',    authenticate, isAdmin, AdminController.getAdminById)
 router.post('/admins',       authenticate, isAdmin, validate(createAdminSchema), AdminController.createAdmin)
 router.patch('/admins/:id',  authenticate, isAdmin, lockGuard('user', fromParam('id')), validate(updateAdminSchema), AdminController.updateAdmin)
-router.patch('/admins/:id/deactivate', authenticate, isAdmin, lockGuard('user', fromParam('id')), AdminController.deactivateAdmin)
-router.patch('/admins/:id/activate',   authenticate, isAdmin, lockGuard('user', fromParam('id')), AdminController.activateAdmin)
-router.delete('/admins/:id', authenticate, isAdmin, lockGuard('user', fromParam('id')), AdminController.deleteAdmin)
-router.post('/admins/:id/restore', authenticate, isAdmin, canRestoreUsers, lockGuard('user', fromParam('id')), UserRestoreController.restoreAdmin)
+router.patch('/admins/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), AdminController.deactivateAdmin)
+router.patch('/admins/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), AdminController.activateAdmin)
+router.delete('/admins/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), AdminController.deleteAdmin)
+router.post('/admins/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreAdmin)
 
 //Clients — setting an account Active / Deactivated / Archived (and restoring
 // it) is the IT Administrator's job since 2026-10-24; the Company Administrator
@@ -145,7 +142,7 @@ router.get('/clients',        authenticate, isOperations, ClientController.getAl
 router.get('/clients/:id',    authenticate, isOperations, ClientController.getClientById)
 router.post('/clients',       authenticate, isAdmin,  canManageUsers, validate(createClientSchema), ClientController.createClient)
 router.patch('/clients/:id',  authenticate, isAdmin,  canManageUsers, lockGuard('user', fromParam('id')), validate(updateClientSchema), ClientController.updateClient)
-router.patch('/clients/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), ClientController.deactivateClient)
+router.patch('/clients/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), ClientController.deactivateClient)
 router.patch('/clients/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), ClientController.activateClient)
 router.delete('/clients/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), ClientController.deleteClient)
 router.post('/clients/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreClient)
@@ -161,7 +158,7 @@ router.get('/drivers/:id',                 authenticate, isFleetRead, DriverCont
 router.get('/drivers/:id/license-history', authenticate, isFleet, canManageUsers, DriverController.getLicenseHistory)
 router.post('/drivers',                    authenticate, isFleet, canManageUsers, uploadSingle, validate(createDriverSchema), DriverController.createDriver)
 router.patch('/drivers/:id',               authenticate, isFleet, canManageUsers, lockGuard('user', fromParam('id')), uploadSingle, validate(updateDriverSchema), DriverController.updateDriver)
-router.patch('/drivers/:id/deactivate',    authenticate, isItAdmin, lockGuard('user', fromParam('id')), DriverController.deactivateDriver)
+router.patch('/drivers/:id/deactivate',    authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), DriverController.deactivateDriver)
 router.patch('/drivers/:id/activate',      authenticate, isItAdmin, lockGuard('user', fromParam('id')), DriverController.activateDriver)
 // Recovery hatch for a driver left reserved against a delivery that is gone.
 // Operations is included because they are the ones who hit the wall — the driver
@@ -316,30 +313,30 @@ router.get('/general-managers',        authenticate, isAdmin, GeneralManagerCont
 router.get('/general-managers/:id',    authenticate, isAdmin, GeneralManagerController.getGeneralManagerById)
 router.post('/general-managers',       authenticate, isAdmin, validate(createGeneralManagerSchema), GeneralManagerController.createGeneralManager)
 router.patch('/general-managers/:id',  authenticate, isAdmin, lockGuard('user', fromParam('id')), validate(updateGeneralManagerSchema), GeneralManagerController.updateGeneralManager)
-router.patch('/general-managers/:id/deactivate', authenticate, isAdmin, lockGuard('user', fromParam('id')), GeneralManagerController.deactivateGeneralManager)
-router.patch('/general-managers/:id/activate',   authenticate, isAdmin, lockGuard('user', fromParam('id')), GeneralManagerController.activateGeneralManager)
-router.delete('/general-managers/:id', authenticate, isAdmin, lockGuard('user', fromParam('id')), GeneralManagerController.deleteGeneralManager)
-router.post('/general-managers/:id/restore', authenticate, isAdmin, canRestoreUsers, lockGuard('user', fromParam('id')), UserRestoreController.restoreGeneralManager)
+router.patch('/general-managers/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), GeneralManagerController.deactivateGeneralManager)
+router.patch('/general-managers/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), GeneralManagerController.activateGeneralManager)
+router.delete('/general-managers/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), GeneralManagerController.deleteGeneralManager)
+router.post('/general-managers/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreGeneralManager)
 
 //Fleet Managers — isAdmin manages, isFleet can view
 router.get('/fleet-admins',        authenticate, isFleet,      FleetAdminController.getAllFleetAdmins)
 router.get('/fleet-admins/:id',    authenticate, isFleet,      FleetAdminController.getFleetAdminById)
 router.post('/fleet-admins',       authenticate, isAdmin, validate(createFleetAdminSchema), FleetAdminController.createFleetAdmin)
 router.patch('/fleet-admins/:id',  authenticate, isAdmin, lockGuard('user', fromParam('id')), validate(updateFleetAdminSchema), FleetAdminController.updateFleetAdmin)
-router.patch('/fleet-admins/:id/deactivate', authenticate, isAdmin, lockGuard('user', fromParam('id')), FleetAdminController.deactivateFleetAdmin)
-router.patch('/fleet-admins/:id/activate',   authenticate, isAdmin, lockGuard('user', fromParam('id')), FleetAdminController.activateFleetAdmin)
-router.delete('/fleet-admins/:id', authenticate, isAdmin, lockGuard('user', fromParam('id')), FleetAdminController.deleteFleetAdmin)
-router.post('/fleet-admins/:id/restore', authenticate, isAdmin, canRestoreUsers, lockGuard('user', fromParam('id')), UserRestoreController.restoreFleetManager)
+router.patch('/fleet-admins/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), FleetAdminController.deactivateFleetAdmin)
+router.patch('/fleet-admins/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), FleetAdminController.activateFleetAdmin)
+router.delete('/fleet-admins/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), FleetAdminController.deleteFleetAdmin)
+router.post('/fleet-admins/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreFleetManager)
 
 //Operations Managers — isAdmin manages, isOperations can view
 router.get('/operations-admins',        authenticate, isOperations, OperationsAdminController.getAllOperationsAdmins)
 router.get('/operations-admins/:id',    authenticate, isOperations, OperationsAdminController.getOperationsAdminById)
 router.post('/operations-admins',       authenticate, isAdmin,  validate(createOperationsAdminSchema), OperationsAdminController.createOperationsAdmin)
 router.patch('/operations-admins/:id',  authenticate, isAdmin,  lockGuard('user', fromParam('id')), validate(updateOperationsAdminSchema), OperationsAdminController.updateOperationsAdmin)
-router.patch('/operations-admins/:id/deactivate', authenticate, isAdmin, lockGuard('user', fromParam('id')), OperationsAdminController.deactivateOperationsAdmin)
-router.patch('/operations-admins/:id/activate',   authenticate, isAdmin, lockGuard('user', fromParam('id')), OperationsAdminController.activateOperationsAdmin)
-router.delete('/operations-admins/:id', authenticate, isAdmin,  lockGuard('user', fromParam('id')), OperationsAdminController.deleteOperationsAdmin)
-router.post('/operations-admins/:id/restore', authenticate, isAdmin, canRestoreUsers, lockGuard('user', fromParam('id')), UserRestoreController.restoreOperationsAdmin)
+router.patch('/operations-admins/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), OperationsAdminController.deactivateOperationsAdmin)
+router.patch('/operations-admins/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), OperationsAdminController.activateOperationsAdmin)
+router.delete('/operations-admins/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), OperationsAdminController.deleteOperationsAdmin)
+router.post('/operations-admins/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreOperationsAdmin)
 
 //IT Admins — the IT Administrator's own business since 2026-10-24: the Company
 // Administrator no longer sees or manages them. A new IT Admin is only ever made
@@ -375,17 +372,16 @@ router.post('/it-admins/handover/restore',         authenticate, isGm, ...pw('Ac
 // No stand-in to name since 2026-11-27: the General Manager takes over on day 30.
 router.get('/it-admins/:id',    authenticate, isItAdmin, ITAdminController.getITAdminById)
 router.patch('/it-admins/:id',  authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(updateITAdminSchema), ITAdminController.updateITAdmin)
-router.patch('/it-admins/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), ITAdminController.deactivateITAdmin)
+router.patch('/it-admins/:id/deactivate', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(deactivateSchema), ITAdminController.deactivateITAdmin)
 router.patch('/it-admins/:id/activate',   authenticate, isItAdmin, lockGuard('user', fromParam('id')), ITAdminController.activateITAdmin)
 router.delete('/it-admins/:id', authenticate, isItAdmin, lockGuard('user', fromParam('id')), ITAdminController.deleteITAdmin)
 router.post('/it-admins/:id/restore', authenticate, isItAdmin, lockGuard('user', fromParam('id')), UserRestoreController.restoreITAdmin)
 
 // The IT Administrator's account security actions, for every account but their
-// own (account-security.service.ts): a temporary password shown once, and the
-// investigation lock.
+// own (account-security.service.ts): a temporary password shown once, and
+// Activate with a new password for an account whose password may be known.
 router.post('/users/:id/reset-password',      authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(resetPasswordSchema), AccountSecurityController.resetPassword)
-router.post('/users/:id/investigation-lock',  authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(investigationLockSchema), AccountSecurityController.lockForInvestigation)
-router.post('/users/:id/investigation-lock/lift', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(liftInvestigationLockSchema), AccountSecurityController.liftInvestigationLock)
+router.post('/users/:id/activate-with-reset', authenticate, isItAdmin, lockGuard('user', fromParam('id')), validate(resetPasswordSchema), AccountSecurityController.activateWithReset)
 
 //Fetch all users
 router.get('/users',       authenticate, isAdmin, UserController.getUsers)

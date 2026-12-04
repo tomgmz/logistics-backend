@@ -126,13 +126,14 @@ export async function deleteITAdmin(
 
 export async function deactivateITAdmin(
   userId:   string,
-  actorId?: string | null,
+  actorId:  string | null | undefined,
+  reason:   string,
 ) {
   assertNotSelf(userId, actorId)
   await assertNotSeatHolder(userId)
 
   // deactivateUserWithBan also signs them out everywhere.
-  const result = await deactivateUserWithBan(userId, 'it_admin', 'it_admin_deactivated', 'IT Administrator', actorId)
+  const result = await deactivateUserWithBan(userId, 'it_admin', 'it_admin_deactivated', 'IT Administrator', actorId, reason)
   invalidateUserPermissions(userId)
 
   return result

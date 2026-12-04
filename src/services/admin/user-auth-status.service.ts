@@ -21,17 +21,6 @@ async function signOutEverywhere(userId: string) {
   )
 }
 
-/**
- * An account the IT Administrator locked for investigation stays off until they
- * lift the lock (account-security.service.ts). Activate and Restore are refused
- * meanwhile, so a Company Administrator cannot reopen it without knowing.
- */
-export const INVESTIGATION_LOCK_MESSAGE =
-  'This account is locked for an investigation. Only the IT Administrator can lift the lock, from User Management.'
-
-/** Select list fragment both checks below read. */
-const STATUS_AND_LOCK = 'user_id, status, investigation_locked_at'
-
 export type BanManagedUserRole =
   | 'admin'
   | 'client'
@@ -116,7 +105,7 @@ export async function restoreArchivedUser(
 ): Promise<{ user_id: string; status: string }> {
   const { data: existing, error: selErr } = await supabase
     .from('users')
-    .select(STATUS_AND_LOCK)
+    .select('user_id, status')
     .eq('user_id', userId)
     .eq('role', role)
     .maybeSingle()
@@ -124,7 +113,6 @@ export async function restoreArchivedUser(
   if (selErr) throw selErr
   if (!existing) throw new Error(`${entityLabel} not found`)
   if (existing.status !== 'archived') throw new Error(`${entityLabel} is not archived`)
-  if (existing.investigation_locked_at) throw new Error(INVESTIGATION_LOCK_MESSAGE)
 
   if (role === 'general_manager') await assertNoGeneralManager()
 
@@ -161,7 +149,6 @@ export async function restoreArchivedUser(
     .eq('user_id', userId)
     .eq('role', role)
     .eq('status', 'archived')
-    .is('investigation_locked_at', null)
     .select('user_id, status')
     .maybeSingle()
 
@@ -197,12 +184,19 @@ export async function unbanAuthUser(userId: string) {
   if (error) throw error
 }
 
+/**
+ * Deactivate: signed out everywhere, login banned. The IT Administrator gives
+ * a reason (deactivateSchema), which goes on the audit record; this is also how
+ * an account is put on hold while something is looked into (Google Workspace /
+ * Microsoft 365 "suspend"; the investigation reads the audit and system logs).
+ */
 export async function deactivateUserWithBan(
   userId: string,
   role: BanManagedUserRole,
   logAction: string,
   entityLabel: string,
-  actorId?: string | null,
+  actorId: string | null | undefined,
+  reason: string,
 ): Promise<{ user_id: string; status: string }> {
   const { data: existing, error: selErr } = await supabase
     .from('users')
@@ -239,8 +233,7 @@ export async function deactivateUserWithBan(
     user_id:     actorId,
     log_type:    'user_management',
     action:      logAction,
-    description: `${entityLabel} ${userId} deactivated`,
-
+    description: `${entityLabel} ${userId} deactivated. Reason: ${reason}`,
   })
 
   return data as { user_id: string; status: string }
@@ -255,7 +248,7 @@ export async function activateUserWithUnban(
 ): Promise<{ user_id: string; status: string }> {
   const { data: existing, error: selErr } = await supabase
     .from('users')
-    .select(STATUS_AND_LOCK)
+    .select('user_id, status')
     .eq('user_id', userId)
     .eq('role', role)
     .neq('status', 'archived')
@@ -263,7 +256,6 @@ export async function activateUserWithUnban(
 
   if (selErr) throw selErr
   if (!existing) throw new Error(`${entityLabel} not found`)
-  if (existing.investigation_locked_at) throw new Error(INVESTIGATION_LOCK_MESSAGE)
   if (existing.status === 'active') throw new Error(`${entityLabel} is already active`)
 
   // Reactivating has to clear the lockout counters too, not just the status.
@@ -286,7 +278,6 @@ export async function activateUserWithUnban(
     .eq('user_id', userId)
     .eq('role', role)
     .neq('status', 'archived')
-    .is('investigation_locked_at', null)
     .select('user_id, status')
     .maybeSingle()
 

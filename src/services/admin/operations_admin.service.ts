@@ -114,8 +114,8 @@ export async function deleteOperationsAdmin(userId: string, actorId?: string | n
   return result
 }
 
-export async function deactivateOperationsAdmin(userId: string, actorId?: string | null) {
-  return deactivateUserWithBan(userId, 'operations_manager', 'operations_admin_deactivated', 'Operations Manager', actorId)
+export async function deactivateOperationsAdmin(userId: string, actorId: string | null | undefined, reason: string) {
+  return deactivateUserWithBan(userId, 'operations_manager', 'operations_admin_deactivated', 'Operations Manager', actorId, reason)
 }
 
 export async function activateOperationsAdmin(userId: string, actorId?: string | null) {

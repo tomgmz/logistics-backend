@@ -149,7 +149,7 @@ export async function deleteITAdmin(req: Request, res: Response) {
 export async function deactivateITAdmin(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await ITAdminService.deactivateITAdmin(param(req.params.id), userId)
+    const data = await ITAdminService.deactivateITAdmin(param(req.params.id), userId, req.body.reason)
     res.status(200).json({ status: 'success', message: 'IT Administrator deactivated', data })
   } catch (err: any) {
     const status = err.message.includes('not found') ? 404
