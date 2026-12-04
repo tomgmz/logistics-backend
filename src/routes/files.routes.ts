@@ -8,7 +8,7 @@ import { contentTypeFor, openFile } from '../lib/storage.js'
 import { allowedOrigins } from '../lib/allowed-origins.js'
 import { logSystemError } from '../lib/log-system.js'
 import { authenticate, verifyCsrfToken } from '../middlewares/auth.middleware.js'
-import { authenticatedLimiter } from '../middlewares/rateLimit.middleware.js'
+import { authenticatedLimiter, filesLimiter } from '../middlewares/rateLimit.middleware.js'
 
 /**
  * GET /api/files/:id/:name?t=<sealed>  — streams one stored file behind a
@@ -81,7 +81,7 @@ router.post('/grants', authenticate, authenticatedLimiter, verifyCsrfToken, (req
   res.json({ status: 'success', data: { grants, ttl_seconds: GRANT_TTL_SEC } })
 })
 
-router.get('/:id/:name', sessionUnlessPass, async (req: Request, res: Response) => {
+router.get('/:id/:name', sessionUnlessPass, filesLimiter, async (req: Request, res: Response) => {
   const token  = typeof req.query.t === 'string' ? req.query.t : ''
   const sealed = token ? unseal(token) : null
   const id     = String(req.params.id ?? '')

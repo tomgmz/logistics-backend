@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express'
-import { globalLimiter, contactFormLimiter, publicAssistantLimiter } from '../middlewares/rateLimit.middleware.js'
+import { globalLimiter, contactFormLimiter, publicAssistantLimiter, publicAssistantIpLimiter } from '../middlewares/rateLimit.middleware.js'
 import { z } from 'zod'
 import { askAssistant } from '../services/support/assistant.service.js'
 import { validate } from '../middlewares/validate.middleware.js'
@@ -68,16 +68,18 @@ router.post('/contact', contactFormLimiter, requireCaptcha('contact'), validate(
 /**
  * The landing page help assistant's AI answer (Gemini, grounded in the public
  * knowledge: no account-only passages). Asked only when the page's keyword
- * matcher has no confident answer. Per-address limit + Turnstile + a daily cap
- * for all visitors (assistant.service). A model problem is never an error
+ * matcher has no confident answer. Per-browser limit (visitor_id) + a looser
+ * per-address one + Turnstile + a daily cap for all visitors (assistant.service). A model problem is never an error
  * status: 'unavailable' tells the page to use its keyword answers.
  */
 const publicAssistantSchema = z.object({
   question: z.string().trim().min(1).max(300),
   earlier:  z.array(z.string().max(300)).max(3).optional(),
+  // Only read by publicAssistantLimiter (a random id the page keeps per browser).
+  visitor_id: z.string().max(64).optional(),
 }).strict()
 
-router.post('/assistant', publicAssistantLimiter, requireCaptcha('assistant'), validate(publicAssistantSchema),
+router.post('/assistant', publicAssistantIpLimiter, publicAssistantLimiter, requireCaptcha('assistant'), validate(publicAssistantSchema),
   async (req: Request, res: Response) => {
     try {
       const data = await askAssistant(req.body.question, req.body.earlier ?? [], 'public')

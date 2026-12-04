@@ -263,36 +263,3 @@ export function verifyCsrfToken(req: Request, res: Response, next: NextFunction)
 
   next()
 }
-
-//IN MEMORY RATE LIMITER
-
-const requestCounts = new Map<string, { count: number; resetAt: number }>()
-
-export function rateLimiter(maxRequests = 100, windowMs = 15 * 60 * 1000) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const ip = req.socket.remoteAddress || 'unknown'
-    const now = Date.now()
-    const record = requestCounts.get(ip)
-
-    if (!record || now > record.resetAt) {
-      requestCounts.set(ip, { count: 1, resetAt: now + windowMs })
-      return next()
-    }
-
-    if (record.count >= maxRequests) {
-      res.status(429).json({ status: 'error', message: 'Too many requests. Please try again later.' })
-      return
-    }
-
-    record.count++
-    next()
-  }
-}
-
-// Purge stale records every 10 minutes
-setInterval(() => {
-  const now = Date.now()
-  for (const [ip, record] of requestCounts.entries()) {
-    if (now > record.resetAt) requestCounts.delete(ip)
-  }
-}, 10 * 60 * 1000)

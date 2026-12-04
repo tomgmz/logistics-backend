@@ -19,7 +19,7 @@ import directionsRouter from './routes/directions.routes.js'
 import placesRouter from './routes/places.routes.js'
 import driverRoutes from './routes/driver.route.js'
 import uploadRoutes from './routes/upload.route.js'
-import { globalLimiter } from './middlewares/rateLimit.middleware.js';
+import { adminLimiter } from './middlewares/rateLimit.middleware.js';
 import messagingRoutes from './routes/messaging.routes.js'
 import notificationsRoutes from './routes/notifications.routes.js'
 import transactionHistoryRoutes from './routes/transaction-history.routes.js'
@@ -95,8 +95,6 @@ app.use(cors({
   exposedHeaders: ['x-access-token'],
 }));
 
-// RATE LIMITERS
-// app.use(globalLimiter);
 
 // MIDDLEWARE
 app.use(cookieParser(process.env.COOKIE_SECRET));
@@ -190,7 +188,7 @@ app.use('/api/route-optimization', routeOptimizationRoutes);
 app.use('/api/directions', directionsRouter);
 app.use('/api/places', placesRouter);
 app.use('/api/driver', driverRoutes)
-app.use('/api/admin', authenticate, moduleGuard, adminRoutes);
+app.use('/api/admin', authenticate, adminLimiter, moduleGuard, adminRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/messaging', messagingRoutes);
 app.use('/api/notifications', notificationsRoutes);

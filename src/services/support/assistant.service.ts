@@ -1,5 +1,6 @@
 import { geminiJson, type GeminiSchema } from '../../lib/gemini.js'
 import { logSystemThrottled } from '../../lib/log-system.js'
+import { hitSharedCounter } from '../../lib/shared-rate-limit.js'
 import { ASSISTANT_KNOWLEDGE, BUSINESS_KNOWLEDGE } from './assistant-knowledge.js'
 
 /**
@@ -36,6 +37,8 @@ export type AssistantAnswer =
   | { status: 'not_in_knowledge'; inquiry?: boolean }
   /** Gemini not configured or not reachable: use the keyword answers. */
   | { status: 'unavailable' }
+  /** Visitors' daily allowance is used up: the web says so, then keyword answers. */
+  | { status: 'limited'; scope: 'day'; retry_after: number }
 
 /** Who is asking: a signed-in client, or a visitor on the landing page. */
 export type AssistantAudience = 'client' | 'public'
@@ -102,32 +105,55 @@ const MAX_ANSWER_CHARS = 700
 /**
  * Landing-page visitors share one daily allowance (Philippine day), so
  * anonymous traffic can't use up the Gemini quota signed-in clients rely on.
- * Over it, visitors get the keyword answers until midnight. Counted per server
- * instance. PUBLIC_ASSISTANT_DAILY_CAP (default 200; 0 = visitors never get AI).
+ * Over it, visitors are told so and get the keyword answers until midnight.
+ * Counted in rate_limit_counters, so one count across servers and redeploys;
+ * if the database can't be reached, this server counts on its own.
+ * PUBLIC_ASSISTANT_DAILY_CAP (default 200; 0 = visitors never get AI).
  */
 const DEFAULT_PUBLIC_DAILY_CAP = 200
 let publicDay   = ''
 let publicCount = 0
 
-function takePublicQuota(): boolean {
+function publicDailyCap(): number {
   const raw = Number(process.env.PUBLIC_ASSISTANT_DAILY_CAP)
-  const cap = Number.isFinite(raw) && process.env.PUBLIC_ASSISTANT_DAILY_CAP !== undefined && process.env.PUBLIC_ASSISTANT_DAILY_CAP !== ''
+  return Number.isFinite(raw) && process.env.PUBLIC_ASSISTANT_DAILY_CAP !== undefined && process.env.PUBLIC_ASSISTANT_DAILY_CAP !== ''
     ? Math.max(0, Math.floor(raw))
     : DEFAULT_PUBLIC_DAILY_CAP
+}
+
+/** null = a question is allowed; otherwise seconds until midnight in Manila. */
+async function takePublicQuota(): Promise<number | null> {
+  const cap   = publicDailyCap()
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
-  if (today !== publicDay) { publicDay = today; publicCount = 0 }
-  if (publicCount >= cap) {
-    logSystemThrottled('gemini.public-cap', 60 * 60_000, {
+  // Manila is UTC+8 all year (no daylight saving).
+  const midnight = new Date(new Date(`${today}T00:00:00+08:00`).getTime() + 24 * 60 * 60_000)
+  const untilMidnight = Math.max(1, Math.ceil((midnight.getTime() - Date.now()) / 1000))
+  if (cap === 0) return untilMidnight
+
+  let count: number
+  try {
+    count = (await hitSharedCounter('assistant.public-day', today, midnight)).totalHits
+  } catch (err) {
+    logSystemThrottled('rate-limit.shared-store', 60 * 60_000, {
       log_level:  'warn',
       event_type: 'external_api',
-      source:     'gemini.public-cap',
-      message:    `The landing page help assistant reached its daily limit of ${cap} AI answers; visitors get keyword answers until midnight.`,
-      metadata:   { cap },
+      source:     'rate-limit.shared-store',
+      message:    'The shared rate-limit counters could not be reached; this server is counting on its own until they are back.',
+      metadata:   { limiter: 'assistant.public-day', error: err instanceof Error ? err.message : String(err) },
     })
-    return false
+    if (today !== publicDay) { publicDay = today; publicCount = 0 }
+    count = ++publicCount
   }
-  publicCount++
-  return true
+  if (count <= cap) return null
+
+  logSystemThrottled('gemini.public-cap', 60 * 60_000, {
+    log_level:  'warn',
+    event_type: 'external_api',
+    source:     'gemini.public-cap',
+    message:    `The landing page help assistant reached its daily limit of ${cap} AI answers; visitors get keyword answers until midnight.`,
+    metadata:   { cap },
+  })
+  return untilMidnight
 }
 
 /** Never in an answer: links, and amounts (the system handles none). */
@@ -161,7 +187,10 @@ export async function askAssistant(
 ): Promise<AssistantAnswer> {
   const q = clean(question)
   if (!q) return { status: 'not_in_knowledge' }
-  if (audience === 'public' && !takePublicQuota()) return { status: 'unavailable' }
+  if (audience === 'public') {
+    const retryAfter = await takePublicQuota()
+    if (retryAfter !== null) return { status: 'limited', scope: 'day', retry_after: retryAfter }
+  }
 
   const history = earlier.map(clean).filter(Boolean).slice(-3)
   const user = [

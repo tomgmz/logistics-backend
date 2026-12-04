@@ -1,7 +1,6 @@
 import { Router } from 'express'
 import { authenticate } from '../middlewares/auth.middleware.js'
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
-import { clientIp } from '../lib/client-ip.js'
+import { messagingReadLimiter as readLimit, messagingSendLimiter as sendLimit } from '../middlewares/rateLimit.middleware.js'
 import { enforceClientMessagingPolicy } from '../middlewares/messaging.middleware.js'
 import { uploadChatPhoto } from '../middlewares/upload.middleware.js'
 import * as dm    from '../controllers/messaging/messaging.controller.js'
@@ -10,25 +9,6 @@ import * as mention from '../controllers/messaging/booking-mention.controller.js
 import { attachClientScope, attachDriverScope } from '../middlewares/clientScope.middleware.js'
 
 const router = Router()
-
-// Every messaging route shares this budget, sends included. It is a backstop
-// against a runaway client, not a quota on working (as authenticatedLimiter):
-// opening one chat costs 2–4 requests, so 60 a minute was reached by someone
-// simply clicking through their chats. 300 is only reachable by a loop. Spam
-// is held by sendLimit below, which stays at 30.
-const readLimit = rateLimit({
-  windowMs: 60_000, max: 300,
-  keyGenerator: (req) => (req as any).user?.sub ?? ipKeyGenerator(clientIp(req)),
-  standardHeaders: true, legacyHeaders: false,
-  message: { success: false, message: 'Too many requests, please slow down' },
-})
-
-const sendLimit = rateLimit({
-  windowMs: 60_000, max: 30,
-  keyGenerator: (req) => (req as any).user?.sub ?? ipKeyGenerator(clientIp(req)),
-  standardHeaders: true, legacyHeaders: false,
-  message: { success: false, message: 'Message rate limit reached' },
-})
 
 router.use(authenticate)
 router.use(readLimit)

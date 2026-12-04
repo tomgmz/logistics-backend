@@ -4,7 +4,7 @@ import { authenticate } from '../middlewares/auth.middleware.js'
 import {
   authenticatedLimiter, authLimiter, failedSignInIpLimiter, authStatusLimiter,
   passwordResetLimiter, resetRequestIpLimiter,
-  passkeyEnrollLimiter, passkeyAuthLimiter, passkeyOptionsLimiter,
+  passkeyEnrollLimiter, passkeyAuthLimiter, passkeyOptionsLimiter, sessionLimiter,
 } from '../middlewares/rateLimit.middleware.js'
 import {
   requestOtpSchema,
@@ -40,8 +40,8 @@ router.post('/request-otp', authLimiter, validate(requestOtpSchema), AuthControl
 router.post('/verify-otp',  failedSignInIpLimiter, authLimiter, validate(verifyOtpSchema),  AuthController.verifyOtp)
 router.post('/login',       failedSignInIpLimiter, authLimiter, validate(loginSchema),       AuthController.loginWithPassword)
 router.post('/status',      authStatusLimiter, validate(authStatusSchema),                    AuthController.getAuthStatus)
-router.post('/refresh',     AuthController.refreshToken)
-router.get('/csrf',         AuthController.getCsrfToken)
+router.post('/refresh',     sessionLimiter, AuthController.refreshToken)
+router.get('/csrf',         sessionLimiter, AuthController.getCsrfToken)
 router.post('/change-password', authenticate, authenticatedLimiter, validate(changePasswordSchema), AuthController.changePassword)
 
 // Password reset — public by necessity: whoever needs these cannot sign in.

@@ -2,6 +2,8 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { clientIp } from '../lib/client-ip.js'
 import { createHash } from 'crypto'
 import { logSystem } from '../lib/log-system.js'
+import { SharedRateLimitStore } from '../lib/shared-rate-limit.js'
+import { openGrant } from '../lib/file-links.js'
 
 /**
  * Shared handler for every limiter below.
@@ -12,7 +14,7 @@ import { logSystem } from '../lib/log-system.js'
  * limiter's own `message` is still what the client receives — this only adds
  * the durable record beside it.
  */
-function limitTripped(source: string, level: 'warn' | 'error' = 'warn') {
+export function limitTripped(source: string, level: 'warn' | 'error' = 'warn') {
   return (req: any, res: any, _next: any, options: any) => {
     logSystem({
       log_level:  level,
@@ -72,6 +74,17 @@ export const globalLimiter = rateLimit({
  * ceiling — signing in, resetting a password, raising an emergency — has its own
  * limiter below, sized for that specific risk.
  */
+/*
+ * Where the limits count. The sign-in family (stepUp, auth, failedSignInIp,
+ * authStatus, passwordReset, resetRequestIp, passkey*, contactForm) and the
+ * assistant limits count in rate_limit_counters (SharedRateLimitStore), so a
+ * deploy does not hand a password guesser a fresh allowance and every server
+ * sees one count. Those requests are rare and already touch the database. The
+ * high-traffic backstops (global, authenticated, admin, tracking, emergency,
+ * session, files, messaging) count in each server's memory on purpose: a
+ * database write on every request would slow every screen.
+ */
+
 export const authenticatedLimiter = rateLimit({
   handler: limitTripped('authenticatedLimiter', 'warn'),
   windowMs: 15 * 60 * 1000,
@@ -80,6 +93,89 @@ export const authenticatedLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(clientIp(req)),
   message: limitMessage('Too many requests. Please wait a moment and try again.'),
+})
+
+/**
+ * Every staff route under /api/admin (196 of them: modules, lists, exports),
+ * which had no limit at all. Per account, with its own budget so staff screens
+ * don't spend the allowance bookings, messages and notifications share. Like
+ * authenticatedLimiter it is a backstop against a loop or a stolen session, not
+ * a quota: 2,000 in 15 minutes is two requests a second without a break.
+ */
+export const adminLimiter = rateLimit({
+  handler: limitTripped('adminLimiter', 'warn'),
+  windowMs: 15 * 60 * 1000,
+  max: 2000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(clientIp(req)),
+  message: limitMessage('Too many requests. Please wait a moment and try again.'),
+})
+
+/**
+ * Session upkeep that runs before (or without) a signed-in request: token
+ * refresh and the CSRF cookie. Neither can be guessed, so this only stops a
+ * flood. Per address and high, because a whole office shares one address and
+ * each open tab refreshes on its own.
+ */
+export const sessionLimiter = rateLimit({
+  handler: limitTripped('sessionLimiter', 'warn'),
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
+  message: limitMessage('Too many requests from this network. Please try again in a few minutes.'),
+})
+
+/**
+ * Opening a stored file (GET /api/files/:id/:name): each one is a read from R2.
+ * Per account: the session's, or the one a web pass was signed for (its
+ * signature is checked here, so it can't be forged). A request with neither
+ * counts per address, a little higher since an office shares one. A page of
+ * photos is a few dozen requests; a video adds a few per seek.
+ */
+function fileKey(req: any): string {
+  const g = typeof req.query?.g === 'string' ? req.query.g : ''
+  const pass = g ? openGrant(g) : null
+  if (pass?.userId) return 'u:' + pass.userId
+  if (req.user?.sub) return 'u:' + req.user.sub
+  return 'ip:' + ipKeyGenerator(clientIp(req))
+}
+export const filesLimiter = rateLimit({
+  handler: limitTripped('filesLimiter', 'warn'),
+  windowMs: 15 * 60 * 1000,
+  max: (req) => (fileKey(req).startsWith('ip:') ? 1500 : 1000),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: fileKey,
+  message: limitMessage('Too many files opened. Please wait a moment and try again.'),
+})
+
+/**
+ * Every /api/messaging route shares this budget, sends included. A backstop
+ * against a runaway client, not a quota on working: opening one chat costs 2–4
+ * requests, so 60 a minute was reached by someone clicking through their chats.
+ * 300 is only reachable by a loop. Spam is held by messagingSendLimiter (30).
+ */
+export const messagingReadLimiter = rateLimit({
+  handler: limitTripped('messaging.read', 'warn'),
+  windowMs: 60_000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(clientIp(req)),
+  message: limitMessage('Too many requests, please slow down.'),
+})
+
+export const messagingSendLimiter = rateLimit({
+  handler: limitTripped('messaging.send', 'warn'),
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(clientIp(req)),
+  message: limitMessage('You are sending messages too fast. Please wait a moment.'),
 })
 
 /**
@@ -139,6 +235,7 @@ export const stepUpLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('stepUpLimiter'),
   keyGenerator: (req) => 'step:' + (req.user?.sub ?? ipKeyGenerator(clientIp(req))),
   message: limitMessage('Too many wrong passwords. Wait 15 minutes and try again.'),
 })
@@ -149,6 +246,7 @@ export const authLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('authLimiter'),
   keyGenerator: (req) => {
     const email = req.body?.email
     if (email && typeof email === 'string') return email.toLowerCase().trim()
@@ -175,6 +273,7 @@ export const failedSignInIpLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('failedSignInIpLimiter'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: limitMessage('Too many failed sign-in attempts from this network. Please try again in a few minutes.'),
 })
@@ -190,6 +289,7 @@ export const authStatusLimiter = rateLimit({
   max: 200,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('authStatusLimiter'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: limitMessage('Too many requests from this network. Please try again in a few minutes.'),
 })
@@ -218,6 +318,7 @@ export const passwordResetLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('passwordResetLimiter'),
   keyGenerator: (req) => {
     const token = req.body?.token
     if (token && typeof token === 'string') {
@@ -245,6 +346,7 @@ export const resetRequestIpLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('resetRequestIpLimiter'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: { status: 'error', message: 'Too many requests, please try again later.' },
 })
@@ -267,6 +369,7 @@ export const passkeyEnrollLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('passkeyEnrollLimiter'),
   keyGenerator: (req) => {
     const token = req.body?.token
     if (token && typeof token === 'string') {
@@ -299,6 +402,7 @@ export const passkeyOptionsLimiter = rateLimit({
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('passkeyOptionsLimiter'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: { status: 'error', message: 'Too many sign-in attempts. Please try again in a few minutes.' },
 })
@@ -315,6 +419,7 @@ export const passkeyAuthLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('passkeyAuthLimiter'),
   keyGenerator: (req) => {
     const id = req.body?.credential?.id
     if (typeof id === 'string' && id.length > 0 && id.length <= 1024) return `passkey:${id}`
@@ -336,16 +441,35 @@ export const contactFormLimiter = rateLimit({
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('contactFormLimiter'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: limitMessage('You have sent several messages already. Please wait a while, or email or call us directly.'),
 })
 
 /**
+ * Who a landing-page visitor is, for the assistant's limit: the random id the
+ * page keeps in that browser (lib/support/visitorId.ts on the web), else the
+ * network address. Counting by browser instead of by address is what keeps
+ * strangers apart behind one office connection or one mobile carrier address
+ * (Globe / Smart share addresses across many phones). The id proves nothing:
+ * a bot can send a new one every time, which is why the per-address ceiling,
+ * Turnstile and the daily cap sit beside it.
+ */
+const VISITOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+function visitorKey(req: any): string {
+  const id = req.body?.visitor_id
+  if (typeof id === 'string' && VISITOR_ID.test(id)) return 'v:' + id.toLowerCase()
+  return 'ip:' + ipKeyGenerator(clientIp(req))
+}
+
+/**
  * The client help assistant's AI answers (POST /support/assistant). Each one is
  * a paid Gemini call, so it gets its own ceiling per account: far more than a
- * person typing questions asks (the keyword FAQ answers most without a call),
- * low enough that a script can't run up the bill. Over it, the web falls back
- * to the keyword answers and a ticket.
+ * person typing questions asks, low enough that a script can't run up the bill.
+ *
+ * Counted in the shared store (rate_limit_counters), so a redeploy does not
+ * reset it and every server sees one count. Over it the web says so, with the
+ * time it lifts, and falls back to the keyword answers and "Talk to our team".
  */
 export const assistantLimiter = rateLimit({
   handler: limitTripped('assistantLimiter', 'warn'),
@@ -353,15 +477,16 @@ export const assistantLimiter = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('assistant.client'),
   keyGenerator: (req) => req.user?.sub ?? ipKeyGenerator(clientIp(req)),
-  message: limitMessage('The assistant has answered a lot of questions from this account. Please try again later, or open a ticket.'),
+  message: { status: 'error', scope: 'hour', message: 'The assistant has answered a lot of questions from this account. Please try again later, or talk to our team.' },
 })
 
 /**
  * The landing page help assistant's AI answers (POST /public/assistant), for
- * visitors who are not signed in: per network address, since there is no
- * account. A daily cap for all visitors together sits in assistant.service.
- * Over either, the chat falls back to its keyword answers.
+ * visitors who are not signed in: 20 an hour per browser (visitorKey). A daily
+ * cap for all visitors together sits in assistant.service. Shared store, as
+ * above.
  */
 export const publicAssistantLimiter = rateLimit({
   handler: limitTripped('publicAssistantLimiter', 'warn'),
@@ -369,6 +494,23 @@ export const publicAssistantLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  store: new SharedRateLimitStore('assistant.visitor'),
+  keyGenerator: visitorKey,
+  message: { status: 'error', scope: 'hour', message: 'The assistant has answered a lot of questions from this browser. Please try again later, or send us a message.' },
+})
+
+/**
+ * The backstop per network address for the same route: a bot that sends a new
+ * visitor id with every question still stops here. High, because one office or
+ * one carrier address can hold many real visitors.
+ */
+export const publicAssistantIpLimiter = rateLimit({
+  handler: limitTripped('publicAssistantIpLimiter', 'warn'),
+  windowMs: 60 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new SharedRateLimitStore('assistant.visitor-ip'),
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
-  message: limitMessage('The assistant has answered a lot of questions from this network. Please try again later, or send us a message.'),
+  message: { status: 'error', scope: 'hour', message: 'The assistant has answered a lot of questions from this network. Please try again later, or send us a message.' },
 })
