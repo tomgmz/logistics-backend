@@ -15,7 +15,7 @@ export const assignBookingSchema = z.object({
   vendor_driver_user_id: z.string().uuid('Choose a vendor driver').optional(),
   // Same rule as a fleet vehicle's plate (truck.schema.ts).
   vendor_vehicle_plate:  z.string().trim().toUpperCase().regex(PLATE_REGEX, PLATE_ERROR).optional(),
-  vendor_vehicle_type:   z.string().trim().max(60).optional(),
+  vendor_vehicle_type:   z.string().trim().min(1, 'Choose the vehicle type').max(60).optional(),
 
   // Optional second driver, from the same kind of pool as the main one. null
   // (or absent) means none; sending null on a re-assign removes them.
@@ -40,6 +40,10 @@ export const assignBookingSchema = z.object({
     if (!data.vendor_vehicle_plate) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vendor_vehicle_plate'],
         message: 'Vehicle plate is required for a vendor-supplied assignment' })
+    }
+    if (!data.vendor_vehicle_type) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vendor_vehicle_type'],
+        message: 'Vehicle type is required for a vendor-supplied assignment' })
     }
     if (data.second_driver_id) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['second_driver_id'],
@@ -113,6 +117,9 @@ export const replaceCrewSchema = z.object({
     }
     if (!data.vendor_vehicle_plate) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vendor_vehicle_plate'], message: 'Vehicle plate is required for a vendor vehicle' })
+    }
+    if (!data.vendor_vehicle_type) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['vendor_vehicle_type'], message: 'Vehicle type is required for a vendor vehicle' })
     }
   } else {
     if (!data.driver_id) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['driver_id'], message: 'driver_id is required' })

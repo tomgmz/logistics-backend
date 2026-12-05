@@ -146,7 +146,7 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
     latitude,
     longitude,
     created_at,
-    booking_trip_stops ( status )
+    booking_trip_stops ( status, sequence_order, booking_trips ( trip_number, status ) )
   ),
   booking_cargo_items (
     item_id,

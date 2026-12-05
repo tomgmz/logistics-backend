@@ -312,7 +312,8 @@ export async function getFleetPositionsService(): Promise<FleetPosition[]> {
       'booking_id, driver_id, latitude, longitude, accuracy_m, speed_mps, heading_deg, recorded_at, ' +
       'eta_stops, eta_computed_at, ' +
       'drivers ( users ( first_name, last_name ) ), ' +
-      'bookings!inner ( reference_number, status, truck_assignments ( trucks ( plate_number ) ) )',
+      'bookings!inner ( reference_number, status, truck_assignments ( trucks ( plate_number ) ), ' +
+      'deliveries ( created_at, is_vendor_supplied, vendor_vehicle_plate ) )',
     )
     .eq('bookings.status', 'in_transit')
 
@@ -323,17 +324,26 @@ export async function getFleetPositionsService(): Promise<FleetPosition[]> {
     bookings: {
       reference_number:  string | null
       truck_assignments: { trucks: { plate_number: string | null } | null }[] | null
+      deliveries: { created_at: string | null; is_vendor_supplied: boolean | null; vendor_vehicle_plate: string | null }[] | null
     } | null
   }
 
   return ((data ?? []) as unknown as Row[]).map(({ drivers, bookings, ...position }) => {
     const user = drivers?.users
     const name = [user?.first_name, user?.last_name].filter(Boolean).join(' ').trim()
+    // Vendor crews have no truck assignment: their plate is on the delivery
+    // (the newest one, as transaction history reads it), so the map can label
+    // every truck by plate rather than falling back to the booking number.
+    const delivery = [...(bookings?.deliveries ?? [])]
+      .sort((a, b) => Date.parse(b.created_at ?? '') - Date.parse(a.created_at ?? ''))[0]
+    const plate = delivery?.is_vendor_supplied
+      ? delivery.vendor_vehicle_plate
+      : bookings?.truck_assignments?.[0]?.trucks?.plate_number
     return {
       ...position,
       reference_number: bookings?.reference_number ?? null,
       driver_name:      name || null,
-      plate_number:     bookings?.truck_assignments?.[0]?.trucks?.plate_number ?? null,
+      plate_number:     plate?.trim() || null,
     }
   })
 }
