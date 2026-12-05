@@ -15,7 +15,7 @@ export async function getAllHandlingCodes(req: Request, res: Response) {
     const data = await CargoCatalogService.getAllHandlingCodes(type)
     res.status(200).json({ status: 'success', ...pagedList(req, forViewer(req, data as any[]), (h) => [h.code, h.name, h.description]) })
   } catch (error: any) {
-    res.status(500).json({ status: 'error', message: error.message })
+    res.status(500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -25,7 +25,7 @@ export async function getHandlingCodeById(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.message === 'Handling code not found' ? 404 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -35,7 +35,7 @@ export async function createHandlingCode(req: Request, res: Response) {
     const data = await CargoCatalogService.createHandlingCode(req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (error: any) {
-    res.status(error.status ?? 500).json({ status: 'error', message: error.message })
+    res.status(error.status ?? 500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -46,7 +46,7 @@ export async function updateHandlingCode(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.status ?? (error.message === 'Handling code not found' ? 404 : 500)
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -57,7 +57,7 @@ export async function deleteHandlingCode(req: Request, res: Response) {
     res.status(200).json({ status: 'success', message: 'Handling code deleted successfully' })
   } catch (error: any) {
     const status = error.status ?? (error.message === 'Handling code not found' ? 404 : 500)
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -66,7 +66,7 @@ export async function getAllCommodities(req: Request, res: Response) {
     const data = await CargoCatalogService.getAllCommodities()
     res.status(200).json({ status: 'success', ...pagedList(req, forViewer(req, data as any[]), (c) => [c.name]) })
   } catch (error: any) {
-    res.status(500).json({ status: 'error', message: error.message })
+    res.status(500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -76,7 +76,7 @@ export async function getCommodityById(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.message === 'Commodity not found' ? 404 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -86,7 +86,7 @@ export async function createCommodity(req: Request, res: Response) {
     const data = await CargoCatalogService.createCommodity(req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (error: any) {
-    res.status(error.status ?? 500).json({ status: 'error', message: error.message })
+    res.status(error.status ?? 500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -97,7 +97,7 @@ export async function updateCommodity(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.status ?? (error.message === 'Commodity not found' ? 404 : 500)
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -108,7 +108,7 @@ export async function deleteCommodity(req: Request, res: Response) {
     res.status(200).json({ status: 'success', message: 'Commodity deleted successfully' })
   } catch (error: any) {
     const status = error.status ?? (error.message === 'Commodity not found' ? 404 : 500)
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -118,7 +118,7 @@ export async function getAllProducts(req: Request, res: Response) {
     const data = await CargoCatalogService.getAllProducts(commodityId)
     res.status(200).json({ status: 'success', ...pagedList(req, forViewer(req, data as any[]), (p) => [p.name, p.unit, p.description, p.commodities?.name]) })
   } catch (error: any) {
-    res.status(500).json({ status: 'error', message: error.message })
+    res.status(500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -128,7 +128,7 @@ export async function getProductById(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.message === 'Product not found' ? 404 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -138,7 +138,7 @@ export async function createProduct(req: Request, res: Response) {
     const data = await CargoCatalogService.createProduct(req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (error: any) {
-    res.status(500).json({ status: 'error', message: error.message })
+    res.status(500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -149,7 +149,7 @@ export async function updateProduct(req: Request, res: Response) {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     const status = error.message === 'Product not found' ? 404 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -160,6 +160,6 @@ export async function deleteProduct(req: Request, res: Response) {
     res.status(200).json({ status: 'success', message: 'Product deleted successfully' })
   } catch (error: any) {
     const status = error.status ?? (error.message === 'Product not found' ? 404 : 500)
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(status).json({ status: 'error', message: error.message, field: error.field })
   }
 }

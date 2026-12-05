@@ -9,26 +9,60 @@ import {
   UpdateProductInput,
 } from '../../types/cargo-catalog.types.js'
 
-// Codes and commodity names are unique, ignoring case and outer spaces. Checked
-// here, not by a DB index, because production already holds duplicates
-// (HAZ ×3, Electronics ×2) that have to be merged by hand first.
-function conflict(message: string) {
-  return Object.assign(new Error(message), { status: 409 })
+// Codes and names are unique, ignoring case and outer spaces: handling-code
+// code and name, commodity name, and product name within its commodity. Checked
+// here for a clear message under the field, and by unique indexes
+// (20261206030000_catalog_unique_names.sql) for two saves at the same moment.
+function conflict(message: string, field?: string) {
+  return Object.assign(new Error(message), { status: 409, field })
 }
 const norm = (v: string | null | undefined) => (v ?? '').trim().toLowerCase()
 
-async function assertUniqueCode(code: string | undefined, exceptId?: string) {
-  if (code === undefined) return
-  const all = await CargoCatalogModel.findAllHandlingCodes()
-  const hit = (all ?? []).find((h: any) => norm(h.code) === norm(code) && h.handling_code_id !== exceptId)
-  if (hit) throw conflict(`Handling code ${hit.code} already exists`)
+/** A unique-index refusal from the database, turned into the same 409 the checks give. */
+const UNIQUE_INDEX: Record<string, { field: string; message: string }> = {
+  handling_codes_code_unique:     { field: 'code', message: 'That handling code already exists' },
+  handling_codes_name_unique:     { field: 'name', message: 'A handling code with that name already exists' },
+  commodities_name_unique:        { field: 'name', message: 'That commodity already exists' },
+  products_commodity_name_unique: { field: 'name', message: 'That product already exists under this commodity' },
+}
+async function saving<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (err: any) {
+    if (err?.code === '23505') {
+      const hit = Object.entries(UNIQUE_INDEX).find(([index]) => String(err.message ?? '').includes(index))
+      if (hit) throw conflict(hit[1].message, hit[1].field)
+    }
+    throw err
+  }
+}
+
+async function assertUniqueHandling(input: { code?: string; name?: string }, exceptId?: string) {
+  if (input.code === undefined && input.name === undefined) return
+  const others = ((await CargoCatalogModel.findAllHandlingCodes()) ?? [])
+    .filter((h: any) => h.handling_code_id !== exceptId)
+  if (input.code !== undefined) {
+    const hit = others.find((h: any) => norm(h.code) === norm(input.code))
+    if (hit) throw conflict(`Handling code ${hit.code} already exists`, 'code')
+  }
+  if (input.name !== undefined) {
+    const hit = others.find((h: any) => norm(h.name) === norm(input.name))
+    if (hit) throw conflict(`${hit.name} already exists (${hit.code})`, 'name')
+  }
 }
 
 async function assertUniqueCommodity(name: string | undefined, exceptId?: string) {
   if (name === undefined) return
   const all = await CargoCatalogModel.findAllCommodities()
   const hit = (all ?? []).find((c: any) => norm(c.name) === norm(name) && c.commodity_id !== exceptId)
-  if (hit) throw conflict(`Commodity "${hit.name}" already exists`)
+  if (hit) throw conflict(`Commodity "${hit.name}" already exists`, 'name')
+}
+
+async function assertUniqueProduct(commodityId: string | null | undefined, name: string, exceptId?: string) {
+  if (!commodityId) return
+  const all = await CargoCatalogModel.findAllProducts(commodityId)
+  const hit = (all ?? []).find((p: any) => norm(p.name) === norm(name) && p.product_id !== exceptId)
+  if (hit) throw conflict(`"${hit.name}" already exists under this commodity`, 'name')
 }
 
 export async function getAllHandlingCodes(type?: 'standard' | 'additional') {
@@ -42,8 +76,8 @@ export async function getHandlingCodeById(id: string) {
 }
 
 export async function createHandlingCode(input: CreateHandlingCodeInput, actorId?: string | null) {
-  await assertUniqueCode(input.code)
-  const result = await CargoCatalogModel.createHandlingCode(input)
+  await assertUniqueHandling(input)
+  const result = await saving(() => CargoCatalogModel.createHandlingCode(input))
 
   logEvent({
     user_id:     actorId,
@@ -58,8 +92,8 @@ export async function createHandlingCode(input: CreateHandlingCodeInput, actorId
 
 export async function updateHandlingCode(id: string, input: UpdateHandlingCodeInput, actorId?: string | null) {
   await getHandlingCodeById(id)
-  await assertUniqueCode(input.code, id)
-  const result = await CargoCatalogModel.updateHandlingCode(id, input)
+  await assertUniqueHandling(input, id)
+  const result = await saving(() => CargoCatalogModel.updateHandlingCode(id, input))
 
   logEvent({
     user_id:     actorId,
@@ -109,7 +143,7 @@ export async function getCommodityById(id: string) {
 
 export async function createCommodity(input: CreateCommodityInput, actorId?: string | null) {
   await assertUniqueCommodity(input.name)
-  const result = await CargoCatalogModel.createCommodity(input)
+  const result = await saving(() => CargoCatalogModel.createCommodity(input))
 
   logEvent({
     user_id:     actorId,
@@ -125,7 +159,7 @@ export async function createCommodity(input: CreateCommodityInput, actorId?: str
 export async function updateCommodity(id: string, input: UpdateCommodityInput, actorId?: string | null) {
   await getCommodityById(id)
   await assertUniqueCommodity(input.name, id)
-  const result = await CargoCatalogModel.updateCommodity(id, input)
+  const result = await saving(() => CargoCatalogModel.updateCommodity(id, input))
 
   logEvent({
     user_id:     actorId,
@@ -171,7 +205,8 @@ export async function getProductById(id: string) {
 }
 
 export async function createProduct(input: CreateProductInput, actorId?: string | null) {
-  const result = await CargoCatalogModel.createProduct(input)
+  await assertUniqueProduct(input.commodity_id, input.name)
+  const result = await saving(() => CargoCatalogModel.createProduct(input))
 
   logEvent({
     user_id:     actorId,
@@ -185,8 +220,11 @@ export async function createProduct(input: CreateProductInput, actorId?: string 
 }
 
 export async function updateProduct(id: string, input: UpdateProductInput, actorId?: string | null) {
-  await getProductById(id)
-  const result = await CargoCatalogModel.updateProduct(id, input)
+  const current: any = await getProductById(id)
+  if (input.name !== undefined || input.commodity_id !== undefined) {
+    await assertUniqueProduct(input.commodity_id ?? current.commodity_id, input.name ?? current.name, id)
+  }
+  const result = await saving(() => CargoCatalogModel.updateProduct(id, input))
 
   logEvent({
     user_id:     actorId,
