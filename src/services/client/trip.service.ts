@@ -623,6 +623,11 @@ export async function recordTripLoaded(
 export function announceRouteChanged(bookingId: string): void {
   void broadcast(`route:booking:${bookingId}`, 'route_changed', { booking_id: bookingId })
     .catch(() => {})
+  // The booking lists (Transit Tracking's cards) re-read just this booking on
+  // it, instead of waiting on a full re-read of every booking. Id only: the
+  // topic is public, like the live:* table signals.
+  void broadcast('live:routes', 'changed', { table: 'bookings', id: bookingId })
+    .catch(() => {})
 }
 
 /* ── The driver's own drop-off order ───────────────────────────────────────── */
