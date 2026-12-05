@@ -455,10 +455,25 @@ interface ExportRow {
   attempts:   number
 }
 
+/** The day sign-in closes, counted from the contract end date (lib/contract-status). */
+const CLOSES_AFTER_DAYS = CONTRACT_GRACE_DAYS + 1
+
+/**
+ * A copy emailed before sign-in closed (sent by hand with the script, e.g. a
+ * sample or on the client's request). It does not count as the closing export:
+ * on the day sign-in closes the export is built again from the final data and
+ * sent with a new link (the early link then stops working).
+ */
+const SENT_EARLY = (t: string) =>
+  `(${t}.status IN ('sent', 'expired') AND ${t}.sent_at IS NOT NULL
+    AND (${t}.sent_at AT TIME ZONE 'Asia/Manila')::date < ${t}.contract_valid_until + ${CLOSES_AFTER_DAYS})`
+
 /**
  * Claims the export for this client and contract end date. Returns null when
  * another server is building it, it was already sent, or it has failed too
  * often. A 'building' claim older than an hour is taken over (a server died).
+ * A copy sent before sign-in closed is taken over too (SENT_EARLY). A forced
+ * send or a takeover starts the attempt count again.
  */
 async function claim(c: ClientRow, force: boolean): Promise<ExportRow | null> {
   const { rows } = await pool.query<ExportRow>(`
@@ -467,9 +482,11 @@ async function claim(c: ClientRow, force: boolean): Promise<ExportRow | null> {
     ON CONFLICT (client_id, contract_valid_until) DO UPDATE
        SET status = CASE WHEN client_data_exports.status = 'ready' AND client_data_exports.file_ref IS NOT NULL
                          THEN 'ready' ELSE 'building' END,
-           attempts = client_data_exports.attempts + 1,
+           attempts = CASE WHEN $3::boolean OR ${SENT_EARLY('client_data_exports')}
+                           THEN 1 ELSE client_data_exports.attempts + 1 END,
            updated_at = now()
      WHERE ($3::boolean AND client_data_exports.status <> 'building')
+        OR ${SENT_EARLY('client_data_exports')}
         OR (client_data_exports.status IN ('failed', 'ready') AND client_data_exports.attempts < $4)
         OR (client_data_exports.status = 'building' AND client_data_exports.updated_at < now() - interval '1 hour')
     RETURNING export_id, status, file_ref, bytes, file_count, attempts`,
@@ -598,8 +615,8 @@ async function expireOld(): Promise<number> {
 export async function runClientDataExportTick(now = new Date()): Promise<{ due: number; sent: number; failed: number; expired: number }> {
   const today = phDay(now)
   // Sign-in closes on valid_until + 8 (lib/contract-status). Catch up a few days, no further.
-  const closedFrom = addDays(today, -(CONTRACT_GRACE_DAYS + 1 + CATCH_UP_DAYS))
-  const closedTo   = addDays(today, -(CONTRACT_GRACE_DAYS + 1))
+  const closedFrom = addDays(today, -(CLOSES_AFTER_DAYS + CATCH_UP_DAYS))
+  const closedTo   = addDays(today, -CLOSES_AFTER_DAYS)
   const { rows } = await pool.query<ClientRow>(
     `${CLIENT_SELECT}
       WHERE c.contract_valid_until BETWEEN $1::date AND $2::date
@@ -607,6 +624,7 @@ export async function runClientDataExportTick(now = new Date()): Promise<{ due: 
         AND NOT EXISTS (
           SELECT 1 FROM client_data_exports e
            WHERE e.client_id = c.client_id AND e.contract_valid_until = c.contract_valid_until
+             AND NOT ${SENT_EARLY('e')}
              AND (e.status IN ('sent', 'expired') OR e.attempts >= $3))`,
     [closedFrom, closedTo, MAX_ATTEMPTS])
 
