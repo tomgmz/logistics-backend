@@ -5,7 +5,8 @@ import { broadcast } from '../../lib/realtime.js'
 import { logEvent } from '../../lib/log-event.js'
 import { holdVehicleForBreakdown, isBreakdownHold } from '../admin/vehicle-breakdown.service.js'
 import { flagBreakdown, isBlockingBreakdown } from '../client/breakdown.service.js'
-import { clearanceFor, needsClearance } from './report-clearance.service.js'
+import { clearanceFor, needsClearance, normPlate } from './report-clearance.service.js'
+import { pool } from '../../lib/database.js'
 import { supabase } from '../../lib/supabase.js'
 import { maskId } from '../../lib/masked-id.js'
 import {
@@ -462,7 +463,7 @@ export async function confirmVendorFixService(
   reportId: string,
   note: string,
   actor: ReportActor,
-): Promise<DriverReport> {
+): Promise<DriverReport & { also_confirmed: number }> {
   const report = await getReportService(reportId)
   if (report.truck_id || !report.vendor_vehicle_plate) {
     throw new Error('This report is not about a vendor-supplied vehicle')
@@ -472,19 +473,39 @@ export async function confirmVendorFixService(
   const text = note.trim()
   if (text.length < 3) throw new Error('Describe what the vendor confirmed')
 
+  const confirmedAt = new Date().toISOString()
   const updated = await ReportModel.update(reportId, {
-    vendor_fix_confirmed_at: new Date().toISOString(),
+    vendor_fix_confirmed_at: confirmedAt,
     vendor_fix_confirmed_by: actor.userId ?? null,
     vendor_fix_note:         text.slice(0, 1000),
   } as Partial<DriverReport>)
+
+  // The vendor's word is about the vehicle, not one report. A driver who filed
+  // two reports about the same breakdown would otherwise leave End Pause, Resolve
+  // and the plate check waiting on the other one (found by RPT-008, 2026-12-06),
+  // the way a fleet vehicle back in service clears every report on it at once.
+  const { rowCount } = await pool.query(
+    `UPDATE driver_reports
+        SET vendor_fix_confirmed_at = $1, vendor_fix_confirmed_by = $2, vendor_fix_note = $3, updated_at = now()
+      WHERE report_id <> $4
+        AND truck_id IS NULL
+        AND status <> 'resolved'
+        AND vendor_fix_confirmed_at IS NULL
+        AND incident_type IN ('vehicle_breakdown', 'accident')
+        AND trip_can_continue IS NOT TRUE
+        AND upper(regexp_replace(COALESCE(vendor_vehicle_plate, ''), '[[:space:]-]', '', 'g')) = $5`,
+    [confirmedAt, actor.userId ?? null, text.slice(0, 1000), reportId, normPlate(report.vendor_vehicle_plate)],
+  )
+  const also = rowCount ?? 0
 
   logEvent({
     user_id:     actor.userId,
     log_type:    'vehicle_activity',
     action:      'vendor_vehicle_fix_confirmed',
-    description: `Vendor vehicle ${report.vendor_vehicle_plate} confirmed fixed for driver report ${reportId}: ${text}`,
+    description: `Vendor vehicle ${report.vendor_vehicle_plate} confirmed fixed for driver report ${reportId}` +
+      (also ? ` and ${also} other open report${also === 1 ? '' : 's'} on the same vehicle` : '') + `: ${text}`,
   })
-  return updated
+  return { ...updated, also_confirmed: also }
 }
 
 /* ── Back in service ──────────────────────────────────────────────────────── */

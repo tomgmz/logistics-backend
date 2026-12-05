@@ -131,7 +131,8 @@ export async function withClearance<T extends ClearanceInput>(reports: T[]): Pro
   return reports.map((r) => ({ ...r, vehicle_clearance: map.get(r.report_id) ?? null }))
 }
 
-function normPlate(p: string | null | undefined): string {
+/** A plate compared without spaces, hyphens or case ("VND 2039" = "vnd2039"). */
+export function normPlate(p: string | null | undefined): string {
   return (p ?? '').replace(/[\s-]/g, '').toUpperCase()
 }
 
