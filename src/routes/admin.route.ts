@@ -30,7 +30,7 @@ import * as TripController from '../controllers/client/trip.controller.js'
 import * as ReportController from '../controllers/driver/report.controller.js'
 import * as EmergencyCallController from '../controllers/driver/emergency-call.controller.js'
 import { setTripPlanSchema, driverCallTimeSchema, staffPauseTripSchema, staffResumeTripSchema, pauseContinuationSchema, staffSetMilestoneSchema, declineResumeRequestSchema } from '../schema/client/trip.schema.js'
-import { setReportStatusSchema, classifyReportSchema } from '../schema/driver/report.schema.js'
+import { setReportStatusSchema, classifyReportSchema, confirmVendorFixSchema } from '../schema/driver/report.schema.js'
 import * as UserController from '../controllers/admin/fetch-users.controller.js'
 import * as UserRestoreController from '../controllers/admin/user-restore.controller.js'
 import * as PasswordResetController from '../controllers/admin/password-reset.controller.js'
@@ -266,6 +266,9 @@ router.get('/driver-reports',                 authenticate, isReportsDesk, Repor
 router.get('/driver-reports/:reportId',       authenticate, isReportsDesk, ReportController.getReport)
 router.patch('/driver-reports/:reportId/status', authenticate, isReportsDesk, lockGuard('driver_report', fromParam('reportId')), validate(setReportStatusSchema), ReportController.setReportStatus)
 router.patch('/driver-reports/:reportId/classify', authenticate, isReportsTriage, lockGuard('driver_report', fromParam('reportId')), validate(classifyReportSchema), ReportController.classifyReport)
+// A vendor's vehicle has no fleet record: the office records the vendor's word
+// that it is fixed, which unlocks Resolve. Vendors are the office's to deal with.
+router.patch('/driver-reports/:reportId/vendor-fix', authenticate, isReportsTriage, lockGuard('driver_report', fromParam('reportId')), validate(confirmVendorFixSchema), ReportController.confirmVendorFix)
 
 // A driver's in-app emergency call. Operations Managers are rung (Company
 // Administrators when there are none); the first to answer gets it. The service

@@ -105,6 +105,7 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
   pickup_arrived_at,
   late_start_for,
   breakdown_reported_at,
+  breakdown_kind,
   breakdown_report_id,
   breakdown_note,
   pauses:booking_pauses!booking_pauses_booking_id_fkey (

@@ -9,8 +9,10 @@ import {
   enrichReportService,
   setReportStatusService,
   classifyReportService,
+  confirmVendorFixService,
   getEmergencyContactService,
 } from '../../services/driver/report.service.js'
+import { withClearance } from '../../services/driver/report-clearance.service.js'
 import { pageQuery, paginate, searchQuery, matchesWords, queryString } from '../../lib/paginate.js'
 import { reportScopeForRole, type ReportStatus } from '../../types/driver/report.types.js'
 
@@ -47,6 +49,8 @@ function reportStatus(message: string): number {
   if (message.includes('not found'))  return 404
   if (message.includes('Choose the') || message.includes('Describe what')) return 400
   if (message.includes('already classified')) return 409
+  if (message.startsWith('Cannot resolve') || message.includes('already recorded') || message.includes('nothing to clear')) return 409
+  if (message.includes('not about a vendor') || message.includes('Describe what the vendor')) return 400
   return 500
 }
 
@@ -114,7 +118,19 @@ export const getReport = async (req: Request, res: Response) => {
       driverId,
       reportScopeForRole(req.user?.role),
     )
-    res.status(200).json({ status: 'success', data: report })
+    // Staff see whether Resolve is open; a driver's own read stays as it was.
+    const data = driverId ? report : (await withClearance([report]))[0]
+    res.status(200).json({ status: 'success', data })
+  } catch (error: any) {
+    res.status(reportStatus(error.message)).json({ status: 'error', message: error.message })
+  }
+}
+
+/** The office records the vendor's confirmation that their vehicle is fixed. */
+export const confirmVendorFix = async (req: Request, res: Response) => {
+  try {
+    const report = await confirmVendorFixService(param(req.params.reportId), req.body.note, reportActor(req))
+    res.status(200).json({ status: 'success', data: (await withClearance([report]))[0] })
   } catch (error: any) {
     res.status(reportStatus(error.message)).json({ status: 'error', message: error.message })
   }
@@ -178,7 +194,8 @@ export const listAllReports = async (req: Request, res: Response) => {
         ])
       })
       const { data, meta } = paginate(rows, paging)
-      return res.status(200).json({ status: 'success', data, meta: { ...meta, counts } })
+      // Only the rows on screen: whether each one's vehicle is cleared for Resolve.
+      return res.status(200).json({ status: 'success', data: await withClearance(data), meta: { ...meta, counts } })
     }
 
     const status = String(req.query.status ?? '') as ReportStatus | ''

@@ -71,6 +71,7 @@ const DELIVERY_WITH_RELATIONS_SELECT = `
     delay_expected_at,
     late_start_for,
     breakdown_reported_at,
+    breakdown_kind,
     clients (
       company_name
     )

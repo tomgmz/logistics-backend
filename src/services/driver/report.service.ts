@@ -5,10 +5,12 @@ import { broadcast } from '../../lib/realtime.js'
 import { logEvent } from '../../lib/log-event.js'
 import { holdVehicleForBreakdown, isBreakdownHold } from '../admin/vehicle-breakdown.service.js'
 import { flagBreakdown, isBlockingBreakdown } from '../client/breakdown.service.js'
+import { clearanceFor, needsClearance } from './report-clearance.service.js'
 import { supabase } from '../../lib/supabase.js'
 import { maskId } from '../../lib/masked-id.js'
 import {
   isVehicleIncident,
+  VEHICLE_INCIDENTS,
   type DriverReport,
   type CreateDriverReportInput,
   type ReportStatus,
@@ -97,8 +99,11 @@ export async function createReportService(
   }
 
   const truckId = input.truck_id ?? (input.booking_id ? await truckOnBooking(input.booking_id) : null)
+  // No fleet vehicle: remember the vendor's, so a later replacement (a new plate
+  // on the booking) can be told apart from the vehicle this report is about.
+  const vendorPlate = !truckId && input.booking_id ? await vendorPlateOnBooking(input.booking_id) : null
 
-  const report = await ReportModel.create(driverId, { ...input, truck_id: truckId })
+  const report = await ReportModel.create(driverId, { ...input, truck_id: truckId }, { vendor_vehicle_plate: vendorPlate })
 
   logEvent({
     user_id:     actor.userId,
@@ -111,13 +116,14 @@ export async function createReportService(
   })
 
   void notifyResponders(report)
-  // A breakdown the trip can't continue from waits for the office's decision
-  // (the delivery is flagged, not paused) and puts the vehicle Under Maintenance.
+  // A breakdown or an accident the trip can't continue from waits for the
+  // office's decision (the delivery is flagged, not paused) and puts the
+  // vehicle Under Maintenance.
   if (isBlockingBreakdown(report)) void flagBreakdown(report)
   if (isBreakdownHold(report)) {
     void holdVehicleForBreakdown({
       truckId: report.truck_id!, bookingId: report.booking_id ?? null, reportId: report.report_id,
-      note: report.description ?? null, actorId: actor.userId ?? null,
+      note: report.description ?? null, actorId: actor.userId ?? null, kind: report.incident_type,
     })
   }
 
@@ -138,6 +144,25 @@ export async function getEmergencyContactService(): Promise<{ role: string; phon
     console.warn('[reports] could not resolve the on-duty contact', e?.message)
     return null
   }
+}
+
+/** The vendor-supplied vehicle's plate on this booking, or null when it isn't vendor-supplied. */
+async function vendorPlateOnBooking(bookingId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('deliveries')
+    .select('is_vendor_supplied, vendor_vehicle_plate')
+    .eq('booking_id', bookingId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) {
+    // A report must never fail because we could not name the vehicle.
+    console.warn('[reports] could not resolve the vendor vehicle for booking', bookingId, error.message)
+    return null
+  }
+  const row = data as { is_vendor_supplied?: boolean | null; vendor_vehicle_plate?: string | null } | null
+  const plate = row?.is_vendor_supplied ? row.vendor_vehicle_plate?.trim().toUpperCase() : null
+  return plate ? plate.slice(0, 30) : null
 }
 
 /** Which truck is out on this booking right now. Null when nothing is assigned. */
@@ -313,13 +338,13 @@ export async function enrichReportService(
 
   const updated = await ReportModel.update(reportId, patch as Partial<DriverReport>)
 
-  // Filled in afterwards as a breakdown the trip can't continue from (a quick
-  // alert becoming a breakdown report): the vehicle goes on hold now.
+  // Filled in afterwards as a breakdown or an accident the trip can't continue
+  // from (a quick alert becoming a detailed report): the vehicle goes on hold now.
   if (isBlockingBreakdown(updated) && !isBlockingBreakdown(report)) void flagBreakdown(updated)
   if (isBreakdownHold(updated) && !isBreakdownHold(report)) {
     void holdVehicleForBreakdown({
       truckId: updated.truck_id!, bookingId: updated.booking_id ?? null, reportId: updated.report_id,
-      note: updated.description ?? null, actorId: null,
+      note: updated.description ?? null, actorId: null, kind: updated.incident_type,
     })
   }
 
@@ -361,6 +386,19 @@ export async function classifyReportService(
 
   if (isVehicleIncident(incidentType)) void notifyResponders(updated, FLEET_ROLES)
 
+  // Classified as a breakdown or an accident the trip can't continue from (an
+  // SOS nobody answered counts as can't): same hold and flag as if the driver
+  // had picked it. The report had no type before, so neither ran then. A report
+  // already resolved is history: classifying it holds nothing.
+  const live = updated.status !== 'resolved'
+  if (live && isBlockingBreakdown(updated)) void flagBreakdown(updated)
+  if (live && isBreakdownHold(updated)) {
+    void holdVehicleForBreakdown({
+      truckId: updated.truck_id!, bookingId: updated.booking_id ?? null, reportId: updated.report_id,
+      note: updated.description ?? null, actorId: actor.userId ?? null, kind: updated.incident_type,
+    })
+  }
+
   return updated
 }
 
@@ -376,6 +414,13 @@ export async function setReportStatusService(
 ): Promise<DriverReport> {
   const report = await getReportService(reportId, null, scope)
   const now    = new Date().toISOString()
+
+  // A breakdown or accident report that stopped the trip closes only once its
+  // vehicle is cleared: back in service, replaced, or (vendor) confirmed fixed.
+  if (status === 'resolved') {
+    const clearance = (await clearanceFor([report])).get(report.report_id)
+    if (clearance?.blocked) throw new Error(`Cannot resolve this report: ${clearance.message}`)
+  }
 
   const patch: Record<string, unknown> = { status }
   if (status === 'acknowledged') {
@@ -402,4 +447,77 @@ export async function setReportStatusService(
   })
 
   return updated
+}
+
+/* ── Vendor vehicle cleared ───────────────────────────────────────────────── */
+
+/**
+ * "Vendor confirmed the vehicle is fixed." A vendor's vehicle has no fleet
+ * record for the Fleet Manager to inspect, so the office records the vendor's
+ * word (what they said or sent) under its own name. It unlocks Resolve on the
+ * report. Once recorded it stays: a second confirmation is refused rather than
+ * overwriting who vouched for it.
+ */
+export async function confirmVendorFixService(
+  reportId: string,
+  note: string,
+  actor: ReportActor,
+): Promise<DriverReport> {
+  const report = await getReportService(reportId)
+  if (report.truck_id || !report.vendor_vehicle_plate) {
+    throw new Error('This report is not about a vendor-supplied vehicle')
+  }
+  if (!needsClearance(report)) throw new Error('This report has nothing to clear')
+  if (report.vendor_fix_confirmed_at) throw new Error("The vendor's confirmation is already recorded")
+  const text = note.trim()
+  if (text.length < 3) throw new Error('Describe what the vendor confirmed')
+
+  const updated = await ReportModel.update(reportId, {
+    vendor_fix_confirmed_at: new Date().toISOString(),
+    vendor_fix_confirmed_by: actor.userId ?? null,
+    vendor_fix_note:         text.slice(0, 1000),
+  } as Partial<DriverReport>)
+
+  logEvent({
+    user_id:     actor.userId,
+    log_type:    'vehicle_activity',
+    action:      'vendor_vehicle_fix_confirmed',
+    description: `Vendor vehicle ${report.vendor_vehicle_plate} confirmed fixed for driver report ${reportId}: ${text}`,
+  })
+  return updated
+}
+
+/* ── Back in service ──────────────────────────────────────────────────────── */
+
+export interface HeldReportSummary {
+  report_id:     string
+  incident_type: string | null
+  booking_ref:   string | null
+  created_at:    string
+}
+
+/**
+ * The open breakdown/accident reports that stopped a trip on this vehicle: what
+ * the Fleet Manager is offered to resolve once the vehicle is back in service
+ * (user 2026-12-06, fix 3B). The same reports End Pause waits on.
+ */
+export async function openHeldReportsForTruck(truckId: string): Promise<HeldReportSummary[]> {
+  const { data, error } = await supabase
+    .from('driver_reports')
+    .select('report_id, incident_type, created_at, bookings ( reference_number )')
+    .eq('truck_id', truckId)
+    .neq('status', 'resolved')
+    .in('incident_type', VEHICLE_INCIDENTS)
+    .or('trip_can_continue.is.null,trip_can_continue.eq.false')
+    .order('created_at', { ascending: true })
+  if (error) {
+    // The vehicle is back either way; the prompt is a convenience.
+    console.warn('[reports] could not list held reports for truck', truckId, error.message)
+    return []
+  }
+  return ((data ?? []) as Array<{ report_id: string; incident_type: string | null; created_at: string; bookings?: { reference_number: string | null } | { reference_number: string | null }[] | null }>)
+    .map((r) => {
+      const b = Array.isArray(r.bookings) ? r.bookings[0] : r.bookings
+      return { report_id: r.report_id, incident_type: r.incident_type, booking_ref: b?.reference_number ?? null, created_at: r.created_at }
+    })
 }

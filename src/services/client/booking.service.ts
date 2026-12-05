@@ -1,4 +1,5 @@
 import { BookingModel, type DecideResult } from '../../models/client/booking.model.js'
+import { bookingReportFlags } from '../driver/report-clearance.service.js'
 import { pool } from '../../lib/database.js'
 import {
   CreateBookingRequest,
@@ -223,8 +224,16 @@ export async function getAllBookingsPaginatedService(params: {
   // Staff only: how many late confirmations (after a driver swap) wait for the
   // office on each row, for the list's "Late confirmation" badge.
   if (!isClientViewer(viewer) && rows.length > 0) {
-    const counts = await pendingLateCounts(rows.map((r) => r.booking_id)).catch(() => new Map<string, number>())
-    for (const r of rows as any[]) r.late_pending = counts.get(r.booking_id) ?? 0
+    const ids = rows.map((r) => r.booking_id)
+    const [counts, flags] = await Promise.all([
+      pendingLateCounts(ids).catch(() => new Map<string, number>()),
+      // Open driver reports ("Driver Reported") and an uncleared vendor vehicle.
+      isDriverViewer(viewer) ? Promise.resolve(new Map()) : bookingReportFlags(ids).catch(() => new Map()),
+    ])
+    for (const r of rows as any[]) {
+      r.late_pending = counts.get(r.booking_id) ?? 0
+      Object.assign(r, flags.get(r.booking_id) ?? { driver_report_open: null, vendor_vehicle_hold: null })
+    }
   }
 
   return {
@@ -262,6 +271,11 @@ export async function getBookingByIdService(
   if (isDriverViewer(viewer) && viewer.driverId) {
     const mine = booking.driver_assignments?.find((a) => a.driver_id === viewer.driverId)
     if (mine) booking.my_crew_role = mine.crew_role === 'second' ? 'second' : 'lead'
+  }
+  // Staff only: open driver reports ("Driver Reported") and an uncleared vendor vehicle.
+  if (!isClientViewer(viewer) && !isDriverViewer(viewer)) {
+    const flags = await bookingReportFlags([bookingId]).catch(() => new Map())
+    Object.assign(booking, flags.get(bookingId) ?? { driver_report_open: null, vendor_vehicle_hold: null })
   }
   return booking
 }

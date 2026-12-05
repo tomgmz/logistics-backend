@@ -19,10 +19,11 @@ export type IncidentType =
  * limited to these; an unclassified quick alert (incident_type NULL) is not one
  * until the Company Administrator or Operations Manager classifies it.
  */
-export const VEHICLE_INCIDENTS: IncidentType[] = ['vehicle_breakdown', 'accident']
+export type VehicleIncident = 'vehicle_breakdown' | 'accident'
+export const VEHICLE_INCIDENTS: VehicleIncident[] = ['vehicle_breakdown', 'accident']
 
-export function isVehicleIncident(type: IncidentType | null | undefined): boolean {
-  return !!type && VEHICLE_INCIDENTS.includes(type)
+export function isVehicleIncident(type: string | null | undefined): type is VehicleIncident {
+  return !!type && (VEHICLE_INCIDENTS as string[]).includes(type)
 }
 
 /** 'all' — the Reports desk; 'vehicle' — the fleet manager's slice of it. */
@@ -72,6 +73,13 @@ export interface DriverReport {
   resolved_by:     string | null
   resolved_at:     string | null
   resolution_note: string | null
+
+  /** The vendor-supplied vehicle the report was about (no fleet record); set when filed. */
+  vendor_vehicle_plate?:    string | null
+  /** "Vendor confirmed the vehicle is fixed", recorded by the office (unlocks Resolve). */
+  vendor_fix_confirmed_at?: string | null
+  vendor_fix_confirmed_by?: string | null
+  vendor_fix_note?:         string | null
 
   created_at: string
   updated_at: string

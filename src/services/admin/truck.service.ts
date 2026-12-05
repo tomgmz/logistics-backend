@@ -8,7 +8,7 @@ import { lastFleetReturnsFor, liveBookingForTruck, liveBookingsForTrucks, type T
 import { isOutOfService } from './fleet-availability.service.js'
 import { BookingModel } from '../../models/client/booking.model.js'
 import { notifyStage } from '../notification/notification.service.js'
-import { listOpenVehicleReportsService } from '../driver/report.service.js'
+import { listOpenVehicleReportsService, openHeldReportsForTruck } from '../driver/report.service.js'
 import type { DriverReport } from '../../types/driver/report.types.js'
 import * as MaintenanceModel from '../../models/admin/truck-maintenance.model.js'
 import { scheduleOf, returnOdometerDue, assertReadingPlausible } from './truck-maintenance.service.js'
@@ -340,7 +340,11 @@ export async function updateTruck(truckId: string, input: UpdateTruckInput, acto
   const flagged = statusChange?.booking && statusChange.changed && isOutOfService(statusChange.write)
     ? statusChange.booking
     : null
-  return result ? { ...result, flagged_booking: flagged } : result
+  // Back in service: the breakdown/accident reports still open on it, so the
+  // screen can offer to resolve them in the same step (fix 3B).
+  const backInService = !!statusChange?.changed && statusChange.from === 'under_maintenance' && !isOutOfService(statusChange.write)
+  const reportsToResolve = backInService ? await openHeldReportsForTruck(truckId) : []
+  return result ? { ...result, flagged_booking: flagged, reports_to_resolve: reportsToResolve } : result
 }
 
 const STATUS_WORDS: Record<string, string> = {

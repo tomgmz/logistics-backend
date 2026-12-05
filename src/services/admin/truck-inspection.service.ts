@@ -5,6 +5,7 @@ import type { BlowbagetsItems } from '../../types/client/booking.types.js'
 import { liveBookingForTruck } from '../../lib/driver-reservation.js'
 import { BookingModel } from '../../models/client/booking.model.js'
 import { notifyStage } from '../notification/notification.service.js'
+import { openHeldReportsForTruck, type HeldReportSummary } from '../driver/report.service.js'
 
 // The ten items of the BLOWBAGETS mnemonic. Battery and Brakes both start with
 // B, so the keys — not the letters — are the stable identifiers.
@@ -76,6 +77,11 @@ export async function recordInspection(
   } else if (passed && (truck.status === 'under_maintenance' || truck.status === 'recheck_due')) {
     await TruckModel.update(truckId, { status: onBooking ? 'in_use' : 'available' })
   }
+  // A pass that lifted Under Maintenance: the breakdown/accident reports still
+  // open on it, so the screen can offer to resolve them now (fix 3B).
+  const reportsToResolve: HeldReportSummary[] = passed && truck.status === 'under_maintenance'
+    ? await openHeldReportsForTruck(truckId)
+    : []
 
   const failed = BLOWBAGETS_KEYS.filter((key) => !items[key])
   logEvent({
@@ -87,7 +93,7 @@ export async function recordInspection(
       : `BLOWBAGETS inspection failed for vehicle ${truck.plate_number} (${failed.join(', ')})`,
   })
 
-  return inspection
+  return { ...inspection, reports_to_resolve: reportsToResolve }
 }
 
 export function getInspectionHistory(truckId: string) {

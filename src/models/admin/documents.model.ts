@@ -477,7 +477,7 @@ export async function findFolders(q: DocumentFolderQuery): Promise<DocumentFolde
             -- Problem Reported, Resubmitted…), so the folder row shows the
             -- same status line as every other booking table.
             b.delayed_since, b.delay_minutes, b.delay_max_minutes,
-            b.paused_at, b.pause_reason, b.late_start_for, b.breakdown_reported_at,
+            b.paused_at, b.pause_reason, b.late_start_for, b.breakdown_reported_at, b.breakdown_kind,
             b.client_issue_reported_at, b.client_issue_resolved_at, b.client_issue_note,
             b.resubmission_count
        ${FROM_SQL}

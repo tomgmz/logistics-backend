@@ -1,4 +1,5 @@
 import { endNavigationFor } from '../driver/navigation.service.js'
+import { assertVendorPlateCleared } from '../driver/report-clearance.service.js'
 import { setCrewChangeContext } from '../../lib/crew-change-context.js'
 import { supabase } from '../../lib/supabase.js'
 import { withBookingRowLock } from '../../lib/booking-row-lock.js'
@@ -97,6 +98,8 @@ export async function replaceCrewService(
   if (vendor) {
     if (!input.vendor_driver_user_id) throw new Error('Choose the vendor driver')
     if (!input.vendor_vehicle_plate?.trim()) throw new Error('Vendor vehicle plate is required')
+    // The replacement can't be a vendor vehicle still held by an open report elsewhere.
+    await assertVendorPlateCleared(input.vendor_vehicle_plate, bookingId)
     if (input.second_vendor_driver_user_id && input.second_vendor_driver_user_id === input.vendor_driver_user_id) {
       throw new Error('The second driver must be a different person from the main driver')
     }

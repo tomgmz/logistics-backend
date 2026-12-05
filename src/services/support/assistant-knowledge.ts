@@ -379,14 +379,15 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'drop-off. If the driver has not started on time, our office is alerted earlier and follows it up with the ' +
     'driver. A paused delivery is not marked Delayed; the pause notice explains why.'),
   P('ops-pause', 'Why was my delivery paused?',
-    'Our office can pause a delivery on the road, for example for weather, a vehicle breakdown, a closed pickup or ' +
-    'drop-off, or a closed road. You are notified with the reason. If it continues on another day you get the new ' +
+    'Our office can pause a delivery on the road, for example for weather, a vehicle breakdown, an accident, a ' +
+    'closed pickup or drop-off, or a closed road. You are notified with the reason. If it continues on another day you get the new ' +
     'date; until a new date is set, the arrival shows "To be confirmed". You are notified again when the delivery ' +
     'is moving again.'),
-  P('ops-breakdown', 'What if the truck breaks down?',
+  P('ops-breakdown', 'What if the truck breaks down or has an accident?',
     'The driver reports it from the app and our office decides whether to pause the delivery, continue, or send a ' +
     'replacement vehicle or driver (a replacement is arranged while the delivery is paused). A vehicle that broke ' +
-    'down is taken out of service until it passes inspection again. A delivery paused while its vehicle has a ' +
+    'down, or had an accident the trip cannot continue from, is taken out of service until it passes inspection ' +
+    'again. A minor accident the trip can continue from does not stop the delivery. A delivery paused while its vehicle has a ' +
     'problem (out of service, or a breakdown or accident still open) does not continue until the vehicle is ' +
     'cleared or replaced, so it never goes back on the road in an unsafe truck. You are told when your delivery ' +
     'is paused and when it moves again.'),

@@ -83,6 +83,11 @@ export const setReportStatusSchema = z.object({
   resolution_note: z.string().max(2000).optional().nullable(),
 })
 
+/** "Vendor confirmed the vehicle is fixed": what the vendor said or sent. */
+export const confirmVendorFixSchema = z.object({
+  note: z.string().trim().min(3, 'Describe what the vendor confirmed').max(1000),
+})
+
 /** The desk naming what an unspecified alert was. */
 export const classifyReportSchema = z.object({
   incident_type: incidentTypeSchema,

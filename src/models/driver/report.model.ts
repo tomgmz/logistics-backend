@@ -30,13 +30,19 @@ const STAFF_REPORT_SELECT = `
   resolver:users!resolved_by ( first_name, last_name )
 `
 
-async function create(driverId: string, input: CreateDriverReportInput): Promise<DriverReport> {
+async function create(
+  driverId: string,
+  input: CreateDriverReportInput,
+  // Set by the server, never by the driver: the vendor vehicle on the booking.
+  server: { vendor_vehicle_plate?: string | null } = {},
+): Promise<DriverReport> {
   const { data, error } = await supabase
     .from('driver_reports')
     .insert({
       driver_id:  driverId,
       booking_id: input.booking_id ?? null,
       truck_id:   input.truck_id   ?? null,
+      vendor_vehicle_plate: server.vendor_vehicle_plate ?? null,
       source:     input.source,
 
       incident_type: input.incident_type ?? null,

@@ -134,14 +134,13 @@ export async function staffPauseTripService(
     description: `Booking ${bookingRef(booking)} paused by the office — ${label}: ${note}`,
   })
 
-  // A breakdown is also a vehicle problem, and vehicle problems live in the
-  // Reports queue the Fleet Manager works from.
-  // The driver's own breakdown report already exists: link it rather than file
-  // a second one (which would also hold the vehicle twice).
-  if (input.reason === 'vehicle_breakdown') {
-    if (driverReportId) void PauseModel.linkReport(pause.pause_id, driverReportId).catch(() => {})
-    else void fileBreakdownReport(pause, booking, actor)
-  }
+  // The driver's own report that flagged the booking: link it, whatever reason
+  // the office paused for (a health emergency is paused as "Other").
+  // A breakdown or an accident with no driver report is also a vehicle problem,
+  // and vehicle problems live in the Reports queue the Fleet Manager works from,
+  // so the office's pause files one (linking instead avoids holding the vehicle twice).
+  if (driverReportId) void PauseModel.linkReport(pause.pause_id, driverReportId).catch(() => {})
+  else if (input.reason === 'vehicle_breakdown' || input.reason === 'accident') void fileBreakdownReport(pause, booking, actor)
 
   // The cached live ETA was "now + drive time" from a moving truck. Drop it: the
   // screens show "Paused", and a fresh one is bought after the resume.
@@ -165,11 +164,12 @@ async function fileBreakdownReport(
     const driverId = leadDriverId(booking)
     if (!driverId) return
 
+    const accident = pause.reason === 'accident'
     const report = await createReportService(driverId, {
       booking_id:        booking.booking_id,
       source:            'detailed',
-      incident_type:     'vehicle_breakdown',
-      description:       `Delivery paused for a vehicle breakdown: ${pause.note}`,
+      incident_type:     accident ? 'accident' : 'vehicle_breakdown',
+      description:       `Delivery paused for ${accident ? 'an accident' : 'a vehicle breakdown'}: ${pause.note}`,
       trip_can_continue: false,
     }, actor)
 

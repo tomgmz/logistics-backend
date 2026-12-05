@@ -5,7 +5,7 @@ import { clearBreakdown } from '../client/breakdown.service.js'
 import { logSystem, logSystemError } from '../../lib/log-system.js'
 
 /**
- * Chases the office about a breakdown the driver reported (breakdown.service):
+ * Chases the office about a breakdown or an accident the driver reported (breakdown.service):
  * 15 minutes after the report, and every 15 minutes after that, the Operations
  * Manager and Company Administrator are reminded until someone pauses the
  * delivery or confirms the truck is moving again. A flag left on a delivery
@@ -24,12 +24,13 @@ interface Row {
   paused_at:             string | null
   breakdown_reported_at: string
   breakdown_reminded_at: string | null
+  breakdown_kind:        string | null
 }
 
 /** One pass. Exported so it can be driven from a script. */
 export async function runBreakdownTick(now = Date.now()): Promise<{ reminded: number; cleared: number }> {
   const { rows } = await pool.query<Row>(
-    `SELECT booking_id, status, paused_at, breakdown_reported_at, breakdown_reminded_at
+    `SELECT booking_id, status, paused_at, breakdown_reported_at, breakdown_reminded_at, breakdown_kind
        FROM bookings WHERE breakdown_reported_at IS NOT NULL`)
 
   let reminded = 0
@@ -47,7 +48,7 @@ export async function runBreakdownTick(now = Date.now()): Promise<{ reminded: nu
       const booking = await BookingModel.findById(r.booking_id)
       if (!booking) continue
       const minutes = Math.round((now - new Date(r.breakdown_reported_at).getTime()) / MINUTE_MS)
-      await notifyStage('breakdown_unhandled', booking, { minutesLeft: minutes })
+      await notifyStage('breakdown_unhandled', booking, { minutesLeft: minutes, incidentKind: r.breakdown_kind })
       await pool.query(`UPDATE bookings SET breakdown_reminded_at = now() WHERE booking_id = $1`, [r.booking_id])
       reminded++
     } catch (err) {

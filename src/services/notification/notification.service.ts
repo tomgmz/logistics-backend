@@ -405,12 +405,18 @@ function copyFor(
                (reason ? ` (${reason})` : '') +
                `. ${extra?.dropoffsLater ?? 'One of your drop-offs is now later'}. The live arrival time is on your tracking page.`,
       }
-    case 'breakdown_unhandled':
+    case 'breakdown_unhandled': {
+      const kind = extra?.incidentKind ?? 'vehicle_breakdown'
+      const word = ({ accident: 'accident', health_emergency: 'health emergency', security_threat: 'security threat' } as Record<string, string>)[kind] ?? 'breakdown'
+      const vehicle = kind === 'vehicle_breakdown' || kind === 'accident'
       return {
-        title: 'Breakdown waiting for a decision',
-        body:  `The driver on booking ${label} reported a breakdown ${formatDuration(extra?.minutesLeft ?? 15)} ago and the trip can't continue. ` +
-               'Pause the delivery for the breakdown (then replace the vehicle or set a continuation date), or confirm the truck is moving again.',
+        title: `${word.charAt(0).toUpperCase()}${word.slice(1)} waiting for a decision`,
+        body:  `The driver on booking ${label} reported ${word === 'accident' ? 'an' : 'a'} ${word} ${formatDuration(extra?.minutesLeft ?? 15)} ago and the trip can't continue. ` +
+               (vehicle
+                 ? `Pause the delivery for the ${word} (then replace the vehicle or set a continuation date), or confirm the truck is moving again.`
+                 : 'Pause the delivery (then replace the driver or set a continuation date), or confirm the trip is continuing.'),
       }
+    }
     case 'late_confirmation':
       return {
         title: 'Late confirmation to check',
@@ -636,6 +642,8 @@ export interface NotifyExtra {
   onTheRoad?:    boolean
   // For the pause stages: the reason category in words, and how long it lasted.
   pauseLabel?:   string
+  // For `breakdown_unhandled`: which report flagged the booking (bookings.breakdown_kind).
+  incidentKind?: string | null
   // How long it has lasted ("3 hrs") — trip_resumed_staff, and the pause reminders.
   pausedFor?:    string
   // For `trip_resumed`: the new expected arrival window, when a pause moved it

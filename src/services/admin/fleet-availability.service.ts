@@ -8,6 +8,7 @@ import {
 import { driverCalendarAllows } from '../driver/availability.service.js'
 import type { BlowbagetsItems } from '../../types/client/booking.types.js'
 import { VEHICLE_INCIDENTS } from '../../types/driver/report.types.js'
+import { bookingReportFlags } from '../driver/report-clearance.service.js'
 import { logSystem } from '../../lib/log-system.js'
 import { assertServiceNotOverdue, assertReturnOdometerRecorded } from './truck-maintenance.service.js'
 import * as TruckModel from '../../models/admin/truck.model.js'
@@ -131,12 +132,15 @@ export async function assertBookingVehicleInService(bookingId: string): Promise<
  * The way out is the same as for any unsafe vehicle (a DVIR defect marked unsafe
  * in Samsara or Motive): the Fleet Manager inspects it, puts it back in service
  * and resolves the report, or Operations replaces the vehicle while the delivery
- * is paused. A booking with no fleet vehicle (vendor-supplied) has no fleet
- * record to check and passes.
+ * is paused. A vendor-supplied vehicle has no fleet record: its open report
+ * holds it instead, until it is replaced or the vendor confirms it fixed.
  */
 export async function pausedVehicleProblem(bookingId: string): Promise<string | null> {
   const { truck_id } = await crewOnBooking(bookingId)
-  if (!truck_id) return null
+  // A vendor vehicle has no fleet record: an open "can't continue" breakdown or
+  // accident report on this booking holds it until the booking runs on another
+  // vehicle or the vendor's confirmation is recorded (fix 2F, same rule as Resolve).
+  if (!truck_id) return (await bookingReportFlags([bookingId])).get(bookingId)?.vendor_vehicle_hold?.message ?? null
   const { data, error } = await supabase
     .from('trucks')
     .select('plate_number, status, maintenance_reason')
@@ -145,8 +149,8 @@ export async function pausedVehicleProblem(bookingId: string): Promise<string | 
   if (error) throw error
   if (!data) return null
   if (isOutOfService(data.status)) {
-    const why = data.maintenance_reason === 'breakdown'
-      ? 'is held for the breakdown'
+    const why = data.maintenance_reason === 'breakdown' || data.maintenance_reason === 'accident'
+      ? `is held for the ${data.maintenance_reason}`
       : `is ${OUT_OF_SERVICE_WORDS[data.status] ?? data.status}`
     return `${data.plate_number} ${why}. The Fleet Manager has to inspect it and put it back in service, or replace the vehicle first.`
   }

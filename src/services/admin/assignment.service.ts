@@ -1,4 +1,5 @@
 import { pool } from '../../lib/database.js'
+import { assertVendorPlateCleared } from '../driver/report-clearance.service.js'
 import { AssignmentModel } from '../../models/admin/assignment.model.js'
 import { checkTruckCapacity, type CapacityWarning } from '../../lib/cargo-capacity.js'
 import { BookingModel } from '../../models/client/booking.model.js'
@@ -137,6 +138,8 @@ export async function assignBookingService(
   if (input.is_vendor_supplied) {
     if (!input.vendor_driver_user_id) throw new Error('Choose the vendor driver')
     if (!input.vendor_vehicle_plate) throw new Error('Vendor vehicle plate is required')
+    // A vendor vehicle a driver reported unable to continue, not yet cleared, can't take another booking.
+    await assertVendorPlateCleared(input.vendor_vehicle_plate, bookingId)
     if (input.second_vendor_driver_user_id && input.second_vendor_driver_user_id === input.vendor_driver_user_id) {
       throw new Error('The second driver must be a different person from the main driver')
     }

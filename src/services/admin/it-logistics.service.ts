@@ -83,7 +83,7 @@ const ROW_SQL = `
          COALESCE(t.plate_number, NULLIF(d.vendor_vehicle_plate, '')) AS plate,
          json_build_object(
            'paused_at', b.paused_at, 'pause_reason', b.pause_reason,
-           'breakdown_reported_at', b.breakdown_reported_at, 'late_start_for', b.late_start_for,
+           'breakdown_reported_at', b.breakdown_reported_at, 'breakdown_kind', b.breakdown_kind, 'late_start_for', b.late_start_for,
            'delayed_since', b.delayed_since, 'delay_minutes', b.delay_minutes, 'delay_max_minutes', b.delay_max_minutes,
            'resubmission_count', b.resubmission_count,
            'client_issue_note', b.client_issue_note,

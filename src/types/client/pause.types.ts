@@ -1,5 +1,5 @@
 /**
- * A driver pausing a delivery: weather, a breakdown, a closed pickup or drop-off.
+ * A driver pausing a delivery: weather, a breakdown, an accident, a closed pickup or drop-off.
  * See the 20261016000000_trip_pauses migration for why it is a flag on the
  * booking rather than a booking status.
  */
@@ -7,6 +7,7 @@
 export const PAUSE_REASONS = [
   'weather',
   'vehicle_breakdown',
+  'accident',
   'pickup_closed',
   'dropoff_closed',
   'road_closed',
@@ -19,6 +20,7 @@ export type PauseReason = typeof PAUSE_REASONS[number]
 export const PAUSE_REASON_LABEL: Record<PauseReason, string> = {
   weather:           'Bad weather',
   vehicle_breakdown: 'Vehicle breakdown',
+  accident:          'Accident',
   pickup_closed:     'Pickup point closed',
   dropoff_closed:    'Drop-off point closed',
   road_closed:       'Road closed',
