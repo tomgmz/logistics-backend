@@ -1118,7 +1118,7 @@ export async function sendDriverEnrollmentEmail(params: DriverEnrollmentEmailPar
     blocks: [
       greeting(name),
       para(`${forBookingHtml} Set up sign-in on your phone to see your stops, get directions, and record proof of delivery.`),
-      para('This link sets up quick sign-in: you unlock the app with your fingerprint, face, or phone PIN. That unlock stays on your phone and is never sent to us. Your password and emailed sign-in code keep working too.'),
+      para('This link sets up quick sign-in: you unlock the app with your fingerprint or phone PIN. That unlock stays on your phone and is never sent to us. Your password and emailed sign-in code keep working too.'),
       button(setupUrl, 'Set Up Sign-in'),
       linkFallback(setupUrl),
       notice(`This link works once and expires in ${hours} hours. Open it on the phone you will use for deliveries. <strong>Do not forward this email.</strong> If you were not expecting it, ignore it and tell your dispatcher.`),
@@ -1133,8 +1133,8 @@ Hi ${name},
 ${forBookingText} Set up sign-in on your phone to see your stops, get directions, and
 record proof of delivery.
 
-This link sets up quick sign-in: you unlock the app with your fingerprint, face, or
-phone PIN. That unlock stays on your phone and is never sent to us. Your password and
+This link sets up quick sign-in: you unlock the app with your fingerprint or phone
+PIN. That unlock stays on your phone and is never sent to us. Your password and
 emailed sign-in code keep working too.
 
 Open this link on the phone you will use for deliveries:
