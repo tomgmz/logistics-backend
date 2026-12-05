@@ -1,6 +1,6 @@
 import * as groupModel from '../../models/messaging/group.model.js'
 import * as push from './push.service.js'
-import { groupRolesBlockReason } from '../../models/messaging/messaging.model.js'
+import { groupRolesBlockReason, vendorDriverIds, VENDOR_DRIVER_GROUP_BLOCK } from '../../models/messaging/messaging.model.js'
 import { createClient } from '@supabase/supabase-js'
 import { broadcast } from '../../lib/realtime.js'
 import type { GroupWithDetails, GroupMessageRow, GroupSystemEvent } from '../../types/messaging.types.js'
@@ -40,6 +40,10 @@ export async function createGroup(
   if (memberIds.includes(createdBy)) throw Object.assign(new Error('Do not include yourself in memberIds'), { statusCode: 400 })
 
   const uniqueIds = [...new Set(memberIds)]
+  // A vendor driver neither makes a group nor is put in one.
+  const vendor = await vendorDriverIds(creatorRole === 'driver' ? [createdBy, ...uniqueIds] : uniqueIds)
+  if (vendor.has(createdBy)) throw Object.assign(new Error(VENDOR_DRIVER_GROUP_BLOCK), { statusCode: 403 })
+  if (vendor.size) throw Object.assign(new Error(VENDOR_DRIVER_GROUP_BLOCK), { statusCode: 400 })
   const { data: users, error } = await admin
     .from('users').select('user_id, status, role').in('user_id', uniqueIds)
   if (error) throw error
@@ -211,6 +215,8 @@ async function vetNewMembers(groupId: string, actorId: string, memberIds: string
     throw Object.assign(new Error('One or more members are invalid or inactive'), { statusCode: 400 })
   if ((users ?? []).some(u => u.role === 'client'))
     throw Object.assign(new Error('Clients cannot be added to group chats'), { statusCode: 400 })
+  if ((await vendorDriverIds(toAdd)).size)
+    throw Object.assign(new Error(VENDOR_DRIVER_GROUP_BLOCK), { statusCode: 400 })
 
   // Everyone already in (invited or joined) plus the newcomers.
   const { data: currentUsers, error: rErr } = await admin
@@ -418,7 +424,10 @@ export async function decideMemberRequest(
   await announceGroupChange(groupId, [req.requested_by])
 }
 
-export async function getGroups(userId: string, _role = ''): Promise<GroupWithDetails[]> {
+export async function getGroups(userId: string, role = ''): Promise<GroupWithDetails[]> {
+  // A vendor driver has no group chats; an invite sent before the rule
+  // (2026-12-05) is not shown to them.
+  if (role === 'driver' && (await vendorDriverIds([userId])).size) return []
   return groupModel.getGroupsByUserId(userId)
 }
 
@@ -427,6 +436,13 @@ export async function respondToInvite(groupId: string, userId: string, accept: b
   const member = await groupModel.getGroupMember(groupId, userId)
   if (!member) throw Object.assign(new Error('Invite not found'), { statusCode: 404 })
   if (member.status !== 'pending') throw Object.assign(new Error('Invite already responded to'), { statusCode: 400 })
+  // An invite a vendor driver got before the rule: it closes as declined, so
+  // the group's "Invited" list clears too, and joining is refused.
+  if (accept && (await vendorDriverIds([userId])).size) {
+    await groupModel.updateMemberStatus(groupId, userId, 'declined')
+    await announceGroupChange(groupId, [userId])
+    throw Object.assign(new Error(VENDOR_DRIVER_GROUP_BLOCK), { statusCode: 403 })
+  }
   await groupModel.updateMemberStatus(groupId, userId, accept ? 'accepted' : 'declined')
   // Everyone in the chat sees who joined, in order with the messages (user's
   // rule 2026-11-06). Sent in the joiner's name; a decline posts nothing (they

@@ -285,12 +285,10 @@ export async function findTargetUser(id: string): Promise<{ user_id: string; sta
   return data as { user_id: string; status: string; role: string } | null
 }
 
-// Who may talk to a client:
-//   - Company Administrator and Operations Manager: any active client, any time.
-//   - Drivers: never, in either direction (turned off 2026-10-27).
-//   - Everyone else on staff: never.
-// A client may not send to anyone; staff messages reach them read-only.
-export const CLIENT_MESSAGING_STAFF_ROLES = ['admin', 'operations_manager']
+// Clients are not in Messages at all (2026-12-05): they talk to the office in
+// Support conversations (Intercom model, 2026-11-22). Nobody starts or sends a
+// direct message to a client, and a client sends to no one; older one-to-one
+// chats stay readable on both sides as history.
 
 // The IT Administrator does not talk with the Fleet Manager or drivers, in
 // either direction (messaging matrix, 2026-11-03).
@@ -299,6 +297,19 @@ export const IT_ADMIN_BLOCKED_ROLES = ['fleet_manager', 'driver']
 function itAdminPairBlocked(a: string, b: string): boolean {
   return (a === 'it_admin' && IT_ADMIN_BLOCKED_ROLES.includes(b))
     || (b === 'it_admin' && IT_ADMIN_BLOCKED_ROLES.includes(a))
+}
+
+// Vendor drivers work for an outside company and are crewed booking by booking:
+// they message staff one-to-one only and are never in a group chat, not even
+// one the office makes (user 2026-12-05).
+export const VENDOR_DRIVER_GROUP_BLOCK = 'Vendor drivers cannot be in group chats'
+
+/** Which of `userIds` are vendor drivers (drivers.is_external). */
+export async function vendorDriverIds(userIds: string[]): Promise<Set<string>> {
+  if (!userIds.length) return new Set()
+  const { data, error } = await supabase.from('drivers').select('user_id').eq('is_external', true).in('user_id', userIds)
+  if (error) throw error
+  return new Set((data ?? []).map((d: { user_id: string }) => d.user_id))
 }
 
 /** A group may not hold an IT Administrator together with a Fleet Manager or driver. */
@@ -322,31 +333,34 @@ export async function messagingBlockReason(
       : 'Clients cannot send messages'
   }
   if (target.role === 'client') {
-    if (CLIENT_MESSAGING_STAFF_ROLES.includes(sender.role)) return null
     if (sender.role === 'driver') return 'Drivers and clients cannot message each other'
-    return 'Only the Company Administrator and Operations Manager can message clients'
+    return 'Clients are answered in Support, not Messages'
   }
   if (itAdminPairBlocked(sender.role, target.role))
     return 'The IT Administrator cannot message, or be messaged by, the Fleet Manager or drivers'
   return null
 }
 
-async function activeUsers(opts: { ids?: string[]; withoutClients?: boolean } = {}): Promise<MessagableUser[]> {
-  let q = supabase.from('users').select('user_id, first_name, last_name, role, email').eq('status', 'active').order('first_name')
-  if (opts.ids) q = q.in('user_id', opts.ids)
-  if (opts.withoutClients) q = q.neq('role', 'client')
-  const { data, error } = await q
+/**
+ * Active people who can be messaged: never a client (they use Support). Vendor
+ * drivers are marked, so the group pickers can leave them out.
+ */
+async function activeUsers(): Promise<MessagableUser[]> {
+  const { data, error } = await supabase.from('users').select('user_id, first_name, last_name, role, email')
+    .eq('status', 'active').neq('role', 'client').order('first_name')
   if (error) throw error
-  return (data ?? []) as MessagableUser[]
+  const users  = (data ?? []) as MessagableUser[]
+  const vendor = await vendorDriverIds(users.filter(u => u.role === 'driver').map(u => u.user_id))
+  return users.map(u => ({ ...u, is_vendor_driver: vendor.has(u.user_id) }))
 }
 
 export async function getMessagableUsersForStaff(currentUserId: string, role: string): Promise<MessagableUser[]> {
-  const users = await activeUsers({ withoutClients: !CLIENT_MESSAGING_STAFF_ROLES.includes(role) })
+  const users = await activeUsers()
   return users.filter(u => u.user_id !== currentUserId && !itAdminPairBlocked(role, u.role))
 }
 
 /** A driver: everyone on staff except the IT Administrator, never a client. */
 export async function getMessagableUsersForDriver(driverUserId: string): Promise<MessagableUser[]> {
-  const staff = await activeUsers({ withoutClients: true })
+  const staff = await activeUsers()
   return staff.filter(u => u.user_id !== driverUserId && !itAdminPairBlocked('driver', u.role))
 }

@@ -95,6 +95,8 @@ export interface MessagableUser {
   last_name: string | null
   role: UserRole
   email: string
+  /** A vendor's driver: one-to-one messages only, never in a group. */
+  is_vendor_driver?: boolean
   booking_id?: string
   /** Client <-> driver only: the open bookings that link the two. */
   bookings?: BookingRefRow[]
