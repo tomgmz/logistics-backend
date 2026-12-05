@@ -1,5 +1,7 @@
 import 'dotenv/config'
 import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { logSystemError } from './log-system.js'
@@ -118,6 +120,32 @@ export async function putFile(
     throw err
   }
   return { ref: FILE_REF_PREFIX + key, key, bytes: buffer.length, sha256: hash }
+}
+
+/**
+ * Stores a file that is on disk (a built archive too big to hold in memory),
+ * streamed with its length so R2 accepts it in one request (R2's single-upload
+ * limit is 5 GB; the client data export stays far below it).
+ */
+export async function putFileFromPath(
+  path: string,
+  opts: { folder: string; fileName: string; contentType?: string },
+): Promise<{ ref: string; key: string; bytes: number }> {
+  const bytes = (await stat(path)).size
+  const key   = `${opts.folder}/${randomUUID()}/${opts.fileName}`
+  try {
+    await s3.send(new PutObjectCommand({
+      Bucket:        BUCKET,
+      Key:           key,
+      Body:          createReadStream(path),
+      ContentLength: bytes,
+      ContentType:   opts.contentType ?? contentTypeFor(opts.fileName.split('.').pop() ?? ''),
+    }))
+  } catch (err) {
+    logSystemError('storage.put', 'external_api', err, { key })
+    throw err
+  }
+  return { ref: FILE_REF_PREFIX + key, key, bytes }
 }
 
 /**

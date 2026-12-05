@@ -9,7 +9,9 @@ import { daysBetween } from './registration-expiry.js'
  *   ok      — on or before the date, or no date on file (older clients): full use
  *   grace   — 1 to 7 days after: may sign in and read everything, may NOT book
  *             (create, edit a pending booking, resubmit); a banner says it ended
- *   ended   — from day 8: cannot sign in at all, until a new date is saved
+ *   ended   — from day 8: cannot sign in at all, until a new date is saved.
+ *             That day the client is emailed a 30-day link to a zip of their
+ *             data (services/admin/client-data-export.service.ts, 2026-12-05).
  *
  * Bookings made before the end carry on (approval, delivery, the client's
  * confirmation); only new booking work is refused.

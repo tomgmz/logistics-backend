@@ -30,6 +30,7 @@ import { startCompletionScheduler } from './services/notification/completion.sch
 import { startLicenseExpiryScheduler } from './services/notification/license-expiry.scheduler.js'
 import { startRegistrationExpiryScheduler } from './services/notification/registration-expiry.scheduler.js'
 import { startContractExpiryScheduler } from './services/notification/contract-expiry.scheduler.js'
+import { startClientDataExportScheduler } from './services/admin/client-data-export.service.js'
 import { startDriverCallScheduler } from './services/notification/driver-call.scheduler.js'
 import { startPauseContinuationScheduler } from './services/notification/pause-continuation.scheduler.js'
 import { startDelayScheduler } from './services/notification/delay.scheduler.js'
@@ -49,6 +50,7 @@ import { logSystem } from './lib/log-system.js'
 import { fileUrls } from './middlewares/fileUrls.middleware.js'
 import { clientRedact } from './middlewares/clientRedact.middleware.js'
 import filesRoutes from './routes/files.routes.js'
+import dataExportRoutes from './routes/data-export.routes.js'
 import webhooksRoutes from './routes/webhooks.routes.js'
 import userGuideRoutes from './routes/user-guide.routes.js'
 import { allowedOrigins } from './lib/allowed-origins.js'
@@ -173,6 +175,9 @@ app.use('/api/auth', authRoutes);
 // Sealed file links (lib/file-links.ts): read-only, the token is the permission.
 app.use('/api/files', filesRoutes);
 
+// A client's data export link (emailed once sign-in has closed): GET only, the token is the permission.
+app.use('/api/data-export', dataExportRoutes);
+
 // Callbacks from outside services (email delivery events). No cookie session:
 // each route checks its own shared secret, so CSRF does not apply.
 app.use('/api/webhooks', webhooksRoutes);
@@ -294,6 +299,7 @@ app.listen(PORT, '0.0.0.0', () => {
   // registration expires.
   startRegistrationExpiryScheduler();
   startContractExpiryScheduler();
+  startClientDataExportScheduler();
   // Reminds the crew one hour before the driver's call time.
   startDriverCallScheduler();
   // Paused deliveries: reminds the crew before the continuation call time and

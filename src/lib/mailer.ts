@@ -115,6 +115,22 @@ export function buildDriverSetupUrl(token: string): string {
   return `${base}/driver-setup?token=${encodeURIComponent(token)}&app=1`
 }
 
+/**
+ * A client's data export link (sent when sign-in closes after the contract
+ * ends): a web page that shows the archive and downloads it from the API.
+ * Throws with no app URL: the email is only its link.
+ */
+export function buildDataExportUrl(token: string): string {
+  const base = appBaseUrl()
+  if (!base) {
+    throw new Error(
+      'Cannot build a data export link: set FRONTEND_URL (or NEXT_PUBLIC_APP_URL) ' +
+      'to the web app origin, e.g. https://your-app.example.com',
+    )
+  }
+  return `${base}/data-export?token=${encodeURIComponent(token)}`
+}
+
 // ── Small helpers ──────────────────────────────────────────────────────────
 
 const ROLE_LABELS: Record<string, string> = {
@@ -1442,7 +1458,7 @@ export async function sendContractExpiryClientEmail(p: {
   const intro =
     `Hi ${p.firstName?.trim() || 'there'}, the delivery contract between ${company} and ${APP_NAME} is valid until ` +
     `${p.expiresOn} (${when}). To keep booking deliveries without a break, please contact us to renew it. ` +
-    'Once it ends, new bookings are closed; you can still sign in and view your data for 7 days, then sign-in closes until the contract is renewed.'
+    'Once it ends, new bookings are closed; you can still sign in and view your data for 7 days, then sign-in closes until the contract is renewed, and we email you a link to download a copy of your data.'
   const rows: Array<[string, string]> = [
     ['Company',     company],
     ['Valid until', p.expiresOn],
@@ -1490,6 +1506,73 @@ export async function sendContractExpiryStaffEmail(p: {
     text:    layoutText(`${intro}\n\n${rowsText(rows)}`, footer),
     to:      { email: p.to, name: p.toName },
     what:    'contract expiry staff email',
+  })
+}
+
+/**
+ * Sign-in has closed after the contract ended: the client's copy of all their
+ * data, as a link (client-data-export.service). Google Takeout's pattern: a
+ * link to a prepared archive, never an attachment (photos pass email limits).
+ */
+export async function sendClientDataExportEmail(p: {
+  to:          string
+  firstName:   string | null
+  companyName: string | null
+  url:         string
+  endedOn:     string
+  expiresOn:   string
+  size:        string
+}): Promise<void> {
+  const name    = p.firstName?.trim() || 'there'
+  const company = p.companyName?.trim() || 'your company'
+  const intro =
+    `The delivery contract between ${company} and ${APP_NAME} ended on ${p.endedOn}, and the 7 days of read-only access ` +
+    'have now passed, so signing in is closed. Here is a copy of the data your company has in our system.'
+  const what =
+    'The zip file holds spreadsheets (CSV, which opens in Excel or Google Sheets) of your account details, bookings, ' +
+    'drop-offs, cargo, stop times, support tickets and messages, plus the delivery documents and proof photos you could see in the app.'
+  const rows: Array<[string, string]> = [
+    ['Company',          company],
+    ['Contract ended',   p.endedOn],
+    ['Download size',    p.size],
+    ['Link works until', p.expiresOn],
+  ]
+  const footer = `This email was sent because your company's ${APP_NAME} client contract ended and sign-in has closed.`
+
+  await deliver({
+    subject: `Your ${APP_NAME} data: download link`,
+    html: layoutHtml({
+      label:     'Your Data Export',
+      preheader: `Download a copy of your ${APP_NAME} data. The link works until ${p.expiresOn}.`,
+      blocks: [
+        greeting(name),
+        para(esc(intro)),
+        para(esc(what), { muted: true }),
+        detailRows(rows),
+        button(p.url, 'Download My Data'),
+        linkFallback(p.url),
+        notice(`<strong>Keep this link private.</strong> Anyone who has it can download your data until ${esc(p.expiresOn)}. After that the copy is deleted and the link stops working.`),
+        help(`Want to keep booking with us? Reply to this email or reach us at ${supportLink()}; you can sign in again once the contract is renewed.`),
+      ],
+      footer,
+    }),
+    text: layoutText(`Hi ${name},
+
+${intro}
+
+${what}
+
+${rowsText(rows)}
+
+Download it here:
+${p.url}
+
+KEEP THIS LINK PRIVATE. Anyone who has it can download your data until ${p.expiresOn}. After that the copy is deleted and the link stops working.
+
+Want to keep booking with us? Reply to this email or reach us at ${APP_SUPPORT_EMAIL}; you can sign in again once the contract is renewed.`, footer),
+    to:      { email: p.to, name: p.firstName },
+    replyTo: { email: CONTACT_INBOX_EMAIL },
+    what:    'client data export email',
   })
 }
 

@@ -63,7 +63,7 @@ async function notifyClient(c: reminderModel.ContractReminderCandidate, expiresO
   const title = daysLeft <= 0 ? 'Your contract ends today' : `Your contract ends ${inDaysPhrase(daysLeft)}`
   const body  =
     `Your delivery contract with 8338 is valid until ${expiresOn}. ` +
-    'Contact us to renew it. Once it ends, new bookings are closed; you can still sign in and view your data for 7 days, then sign-in closes until it is renewed.'
+    'Contact us to renew it. Once it ends, new bookings are closed; you can still sign in and view your data for 7 days, then sign-in closes until it is renewed and we email you a link to download a copy of your data.'
   const data  = { type: CLIENT_TYPE, contract_valid_until: c.contract_valid_until, action_url: CLIENT_URL }
 
   const [row] = await notificationModel.insertMany([

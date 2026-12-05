@@ -427,8 +427,19 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'Your contract end date is shown on your Profile (Contract validity) and in a banner in the portal, and you ' +
     'get reminders in the month before it ends. For 7 days after it ends you can still sign in to view your ' +
     'bookings, confirm deliveries and report problems, but not make new bookings. After those 7 days sign-in ' +
-    'closes until the contract is renewed. Bookings made before the end still go ahead. A contract with 8338 ' +
-    'runs for up to 1 year at a time, so each renewal sets a new end date no more than one year ahead.', 'client'),
+    'closes until the contract is renewed. Bookings made before the end still go ahead. On the day sign-in ' +
+    'closes, we email you a link to download a copy of all your data (see "Can I get a copy of my data?"). ' +
+    'A contract with 8338 runs for up to 1 year at a time, so each renewal sets a new end date no more than ' +
+    'one year ahead.', 'client'),
+  P('ops-data-export', 'Can I get a copy of my data?',
+    'Yes. When your contract ends and the 7 days of read-only access have passed, so sign-in closes, we ' +
+    'automatically email your account\'s address a download link. It gives you a zip file with spreadsheets ' +
+    '(CSV, which open in Excel or Google Sheets) of your account details, bookings, drop-offs, cargo, stop times, ' +
+    'support tickets and messages, plus the delivery documents and proof photos you could see in the portal. ' +
+    'The link works for 30 days without signing in; after that the copy is deleted. Keep the link private, ' +
+    'because anyone who has it can download the file. If the link expired or the email did not arrive, contact ' +
+    'us and we will send a new one. If you renew before sign-in closes, no copy is sent, because you can still ' +
+    'see everything in the portal.', 'client'),
   P('ops-tickets', 'How do support tickets work?',
     'A ticket is for something that needs a formal record, like a complaint, a claim or damaged goods; for a ' +
     'quick question, ask in the help assistant and tap "Talk to our team" instead. To submit a ticket, open the ' +

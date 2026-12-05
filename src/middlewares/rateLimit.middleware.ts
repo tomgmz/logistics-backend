@@ -514,3 +514,20 @@ export const publicAssistantIpLimiter = rateLimit({
   keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
   message: { status: 'error', scope: 'hour', message: 'The assistant has answered a lot of questions from this network. Please try again later, or send us a message.' },
 })
+
+/**
+ * The client data export link (GET /api/data-export/:token, no session: the
+ * emailed token is the permission). The token has 256 bits, so guessing is not
+ * the worry; this stops a script from re-downloading a large zip in a loop.
+ * 30 per 15 minutes per network covers a client retrying a broken download.
+ */
+export const dataExportLimiter = rateLimit({
+  handler: limitTripped('dataExportLimiter', 'warn'),
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new SharedRateLimitStore('dataExportLimiter'),
+  keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
+  message: limitMessage('Too many download attempts. Please wait 15 minutes and try again.'),
+})
