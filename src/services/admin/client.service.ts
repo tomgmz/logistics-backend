@@ -143,8 +143,9 @@ export async function deactivateClient(
   userId:   string,
   actorId:  string | null | undefined,
   reason:   string,
+  notify = false,
 ) {
-  return deactivateUserWithBan(userId, 'client', 'client_deactivated', 'Client', actorId, reason)
+  return deactivateUserWithBan(userId, 'client', 'client_deactivated', 'Client', actorId, reason, notify)
 }
 
 export async function activateClient(

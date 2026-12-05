@@ -119,9 +119,9 @@ export async function deleteGeneralManager(userId: string, actorId?: string | nu
   return result
 }
 
-export async function deactivateGeneralManager(userId: string, actorId: string | null | undefined, reason: string) {
+export async function deactivateGeneralManager(userId: string, actorId: string | null | undefined, reason: string, notify = false) {
   await assertNotStandin(userId)
-  return deactivateUserWithBan(userId, 'general_manager', 'general_manager_deactivated', 'General Manager', actorId, reason)
+  return deactivateUserWithBan(userId, 'general_manager', 'general_manager_deactivated', 'General Manager', actorId, reason, notify)
 }
 
 export async function activateGeneralManager(userId: string, actorId?: string | null) {

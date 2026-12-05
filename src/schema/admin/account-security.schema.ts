@@ -21,7 +21,8 @@ export const resetPasswordSchema = z.object({
 /**
  * Deactivate (every role): the IT Administrator says why. It goes on the audit
  * record, so later it is clear whether an account was switched off for leaving,
- * leave, or because something is being looked into.
+ * leave, or because something is being looked into. `notify` emails the
+ * person (unticked for an investigation, so they are not warned).
  */
 export const deactivateSchema = z.object({
   reason: z
@@ -29,4 +30,6 @@ export const deactivateSchema = z.object({
     .trim()
     .min(10, 'Give a reason of at least 10 characters. It goes on the audit record.')
     .max(500, 'Reason is too long'),
+  /** Email them that the account was deactivated (never the reason). Left out = no email. */
+  notify: z.boolean().optional(),
 })

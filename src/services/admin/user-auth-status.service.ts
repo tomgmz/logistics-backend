@@ -1,6 +1,8 @@
 import { supabase } from '../../lib/supabase.js'
 import { assertCompanyNameAvailable } from '../../lib/company-name-unique.js'
 import { logEvent } from '../../lib/log-event.js'
+import { logSystem } from '../../lib/log-system.js'
+import { sendAccountDeactivatedEmail } from '../../lib/mailer.js'
 import { revokeAllUserSessions } from '../../models/auth/auth.model.js'
 
 /** Effectively permanent ban (~100 years). Supabase requires a duration string. */
@@ -189,6 +191,12 @@ export async function unbanAuthUser(userId: string) {
  * a reason (deactivateSchema), which goes on the audit record; this is also how
  * an account is put on hold while something is looked into (Google Workspace /
  * Microsoft 365 "suspend"; the investigation reads the audit and system logs).
+ *
+ * `notify` (2026-12-05): email the person that their account was deactivated,
+ * without the reason. The web ticks it by default; the IT Administrator unticks
+ * it for an account on hold during an investigation. Left out (an old web page,
+ * any other caller) means no email, so nobody under investigation is warned by
+ * accident.
  */
 export async function deactivateUserWithBan(
   userId: string,
@@ -197,10 +205,11 @@ export async function deactivateUserWithBan(
   entityLabel: string,
   actorId: string | null | undefined,
   reason: string,
+  notify = false,
 ): Promise<{ user_id: string; status: string }> {
   const { data: existing, error: selErr } = await supabase
     .from('users')
-    .select('user_id, status')
+    .select('user_id, status, email, first_name')
     .eq('user_id', userId)
     .eq('role', role)
     .neq('status', 'archived')
@@ -233,8 +242,21 @@ export async function deactivateUserWithBan(
     user_id:     actorId,
     log_type:    'user_management',
     action:      logAction,
-    description: `${entityLabel} ${userId} deactivated. Reason: ${reason}`,
+    description: `${entityLabel} ${userId} deactivated (${notify ? 'emailed' : 'not emailed'}). Reason: ${reason}`,
   })
+
+  // After the ban, never holding up the answer; a failed send is logged and the
+  // deactivation stands.
+  if (notify && existing.email) {
+    const email = existing.email as string
+    void sendAccountDeactivatedEmail({ to: email, firstName: (existing.first_name as string | null) ?? null, role })
+      .catch((err: unknown) => logSystem({
+        log_level:  'error',
+        event_type: 'email_event',
+        source:     'user-auth-status.service',
+        message:    `Account deactivated email failed for ${email}: ${err instanceof Error ? err.message : String(err)}`,
+      }))
+  }
 
   return data as { user_id: string; status: string }
 }

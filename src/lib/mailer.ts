@@ -820,6 +820,60 @@ Someone may be trying to get into your account. Choose a new password that you d
   })
 }
 
+// ── Account deactivated by the IT Administrator ───────────────────────────
+
+export interface AccountDeactivatedEmailParams {
+  to:        string
+  firstName: string | null
+  /** users.role: clients are pointed to support, staff and drivers to the IT Administrator too. */
+  role:      string
+}
+
+/**
+ * Sent when the IT Administrator deactivates an account and leaves "Email them"
+ * ticked (2026-12-05). They have already been signed out, so this is how they
+ * learn why they can't get in. Deliberately without the reason: it was written
+ * for the audit log and may hold internal notes (Google Workspace, Microsoft 365
+ * and Okta don't send it either). The box is unticked for an account on hold
+ * while something is looked into, so the person is not warned.
+ */
+export async function sendAccountDeactivatedEmail(params: AccountDeactivatedEmailParams): Promise<void> {
+  const { to, firstName, role } = params
+  const name    = firstName ?? 'there'
+  const isClient = role === 'client'
+  const contactHtml = isClient
+    ? `contact us at ${supportLink()}`
+    : `contact your IT Administrator or ${supportLink()}`
+  const contactText = isClient
+    ? `contact us at ${APP_SUPPORT_EMAIL}`
+    : `contact your IT Administrator or ${APP_SUPPORT_EMAIL}`
+  const footer = 'This is a security notification about your account. It cannot be turned off.'
+
+  const html = layoutHtml({
+    label:     'Account Deactivated',
+    preheader: `Your ${APP_NAME} account was deactivated.`,
+    blocks: [
+      greeting(name),
+      para(`Your ${esc(APP_NAME)} account was <strong>deactivated</strong> by the IT Administrator. You have been signed out on every device and can no longer sign in.`),
+      para(`Your account is deactivated, not deleted. It can be turned back on. If you think this is a mistake or have questions, ${contactHtml}.`),
+    ],
+    footer,
+  })
+  const text = layoutText(`
+Hi ${name},
+
+Your ${APP_NAME} account was deactivated by the IT Administrator. You have been signed out on every device and can no longer sign in.
+
+Your account is deactivated, not deleted. It can be turned back on. If you think this is a mistake or have questions, ${contactText}.`, footer)
+
+  await deliver({
+    subject: `Your ${APP_NAME} account was deactivated`,
+    html, text,
+    to:   { email: to, name: firstName },
+    what: 'account deactivated email',
+  })
+}
+
 // ── Emergency IT Administrator takeover ─────────────────────────────────────
 
 export interface ItAdminTakeoverEmailParams {

@@ -105,9 +105,9 @@ export async function deleteAdmin(userId: string, actorId?: string | null) {
   return result
 }
 
-export async function deactivateAdmin(userId: string, actorId: string | null | undefined, reason: string) {
+export async function deactivateAdmin(userId: string, actorId: string | null | undefined, reason: string, notify = false) {
   await assertNotStandin(userId)
-  return deactivateUserWithBan(userId, 'admin', 'admin_deactivated', 'Administrator', actorId, reason)
+  return deactivateUserWithBan(userId, 'admin', 'admin_deactivated', 'Administrator', actorId, reason, notify)
 }
 
 export async function activateAdmin(userId: string, actorId?: string | null) {

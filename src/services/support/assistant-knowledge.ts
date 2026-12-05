@@ -289,6 +289,11 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'An account can be signed in on only one browser or device at a time. Signing in somewhere else signs you out ' +
     'everywhere else, and the portal tells you so. If you did not sign in elsewhere yourself, sign in again and ' +
     'change your password, and contact us if it happens again. Each person at your company should use their own account.'),
+  P('biz-account-deactivated', 'My account was deactivated. Why, and what do I do?',
+    'Only our IT Administrator can deactivate an account. A deactivated account is signed out on every device and ' +
+    'cannot sign in, but it is not deleted: it can be turned back on. Usually we email you when it happens; the ' +
+    'email does not say why. To find out why or to ask for it back, contact us (see How do I contact 8338 ' +
+    'Logistics?). This is different from a locked account, which you can unlock yourself with "Forgot password".'),
 
   // ── Booking details ───────────────────────────────────────────────────────
   P('ops-booking-cargo', 'What cargo details does a booking need?',

@@ -299,8 +299,8 @@ async function liveDeliveryFor(driverId: string): Promise<{ reference: string; a
   return null
 }
 
-export async function deactivateDriver(userId: string, actorId: string | null | undefined, reason: string) {
-  return deactivateUserWithBan(userId, 'driver', 'driver_deactivated', 'Driver', actorId, reason)
+export async function deactivateDriver(userId: string, actorId: string | null | undefined, reason: string, notify = false) {
+  return deactivateUserWithBan(userId, 'driver', 'driver_deactivated', 'Driver', actorId, reason, notify)
 }
 
 export async function activateDriver(userId: string, actorId?: string | null) {

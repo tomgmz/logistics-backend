@@ -54,7 +54,7 @@ export async function deleteClient(req: Request, res: Response) {
 export async function deactivateClient(req: Request, res: Response) {
   try {
     const { userId } = getRequestMeta(req)
-    const data = await ClientService.deactivateClient(param(req.params.id), userId, req.body.reason)
+    const data = await ClientService.deactivateClient(param(req.params.id), userId, req.body.reason, req.body.notify === true)
     res.status(200).json({ status: 'success', message: 'Client deactivated', data })
   } catch (err: any) {
     const status = err.message.includes('not found') ? 404

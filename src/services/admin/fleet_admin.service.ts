@@ -114,8 +114,8 @@ export async function deleteFleetAdmin(userId: string, actorId?: string | null) 
   return result
 }
 
-export async function deactivateFleetAdmin(userId: string, actorId: string | null | undefined, reason: string) {
-  return deactivateUserWithBan(userId, 'fleet_manager', 'fleet_admin_deactivated', 'Fleet Manager', actorId, reason)
+export async function deactivateFleetAdmin(userId: string, actorId: string | null | undefined, reason: string, notify = false) {
+  return deactivateUserWithBan(userId, 'fleet_manager', 'fleet_admin_deactivated', 'Fleet Manager', actorId, reason, notify)
 }
 
 export async function activateFleetAdmin(userId: string, actorId?: string | null) {
