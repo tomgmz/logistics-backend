@@ -290,19 +290,14 @@ export async function findTargetUser(id: string): Promise<{ user_id: string; sta
 // direct message to a client, and a client sends to no one; older one-to-one
 // chats stay readable on both sides as history.
 
-// The IT Administrator does not talk with the Fleet Manager or drivers, in
-// either direction (messaging matrix, 2026-11-03).
-export const IT_ADMIN_BLOCKED_ROLES = ['fleet_manager', 'driver']
-
-function itAdminPairBlocked(a: string, b: string): boolean {
-  return (a === 'it_admin' && IT_ADMIN_BLOCKED_ROLES.includes(b))
-    || (b === 'it_admin' && IT_ADMIN_BLOCKED_ROLES.includes(a))
-}
-
-// Vendor drivers work for an outside company and are crewed booking by booking:
-// they message staff one-to-one only and are never in a group chat, not even
-// one the office makes (user 2026-12-05).
+// Everyone else (staff and drivers) may message anyone and be in any group
+// (user 2026-12-05). The one exception is vendor drivers: they work for an
+// outside company and are crewed booking by booking, so they message staff
+// one-to-one only. No driver (company or vendor) and a vendor driver message
+// each other, in either direction, and a vendor driver is never in a group
+// chat, not even one the office makes.
 export const VENDOR_DRIVER_GROUP_BLOCK = 'Vendor drivers cannot be in group chats'
+const VENDOR_DRIVER_PAIR_BLOCK = 'Vendor drivers message office staff only, not other drivers'
 
 /** Which of `userIds` are vendor drivers (drivers.is_external). */
 export async function vendorDriverIds(userIds: string[]): Promise<Set<string>> {
@@ -310,13 +305,6 @@ export async function vendorDriverIds(userIds: string[]): Promise<Set<string>> {
   const { data, error } = await supabase.from('drivers').select('user_id').eq('is_external', true).in('user_id', userIds)
   if (error) throw error
   return new Set((data ?? []).map((d: { user_id: string }) => d.user_id))
-}
-
-/** A group may not hold an IT Administrator together with a Fleet Manager or driver. */
-export function groupRolesBlockReason(roles: string[]): string | null {
-  if (roles.includes('it_admin') && roles.some(r => IT_ADMIN_BLOCKED_ROLES.includes(r)))
-    return 'The IT Administrator cannot be in a group with the Fleet Manager or drivers'
-  return null
 }
 
 /**
@@ -336,8 +324,9 @@ export async function messagingBlockReason(
     if (sender.role === 'driver') return 'Drivers and clients cannot message each other'
     return 'Clients are answered in Support, not Messages'
   }
-  if (itAdminPairBlocked(sender.role, target.role))
-    return 'The IT Administrator cannot message, or be messaged by, the Fleet Manager or drivers'
+  if (sender.role === 'driver' && target.role === 'driver'
+    && (await vendorDriverIds([sender.user_id, target.user_id])).size)
+    return VENDOR_DRIVER_PAIR_BLOCK
   return null
 }
 
@@ -354,13 +343,20 @@ async function activeUsers(): Promise<MessagableUser[]> {
   return users.map(u => ({ ...u, is_vendor_driver: vendor.has(u.user_id) }))
 }
 
-export async function getMessagableUsersForStaff(currentUserId: string, role: string): Promise<MessagableUser[]> {
+/** Staff: every active staff member and driver, never a client. */
+export async function getMessagableUsersForStaff(currentUserId: string): Promise<MessagableUser[]> {
   const users = await activeUsers()
-  return users.filter(u => u.user_id !== currentUserId && !itAdminPairBlocked(role, u.role))
+  return users.filter(u => u.user_id !== currentUserId)
 }
 
-/** A driver: everyone on staff except the IT Administrator, never a client. */
+/**
+ * A driver: all staff, plus the other drivers unless a vendor driver is on
+ * either side (a vendor driver sees staff only; a company driver doesn't see
+ * vendor drivers). Never a client.
+ */
 export async function getMessagableUsersForDriver(driverUserId: string): Promise<MessagableUser[]> {
-  const staff = await activeUsers()
-  return staff.filter(u => u.user_id !== driverUserId && !itAdminPairBlocked('driver', u.role))
+  const users = await activeUsers()
+  const meVendor = users.find(u => u.user_id === driverUserId)?.is_vendor_driver ?? false
+  return users.filter(u => u.user_id !== driverUserId
+    && (u.role !== 'driver' || (!meVendor && !u.is_vendor_driver)))
 }

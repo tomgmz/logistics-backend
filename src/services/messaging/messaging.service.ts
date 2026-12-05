@@ -255,5 +255,5 @@ export async function toggleReaction(
 export async function getMessagableUsers(userId: string, role: string): Promise<MessagableUser[]> {
   if (role === 'client') return []  // clients cannot start or send messages
   if (role === 'driver') return model.getMessagableUsersForDriver(userId)
-  return model.getMessagableUsersForStaff(userId, role)
+  return model.getMessagableUsersForStaff(userId)
 }
