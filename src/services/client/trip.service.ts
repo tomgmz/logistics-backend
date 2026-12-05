@@ -239,7 +239,7 @@ export async function setDriverCallTimeService(
     throw new Error(`Cannot set the driver's call time while the booking is '${booking.status}'`)
   }
   if (!driverCallTime) {
-    throw badRequest('The driver call time is required. Pick when the driver should start.')
+    throw badRequest('Pick a driver call time to save.')
   }
 
   const scheduleDay = String(booking.schedule_date ?? '').slice(0, 10)
