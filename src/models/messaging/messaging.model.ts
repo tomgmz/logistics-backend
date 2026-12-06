@@ -292,12 +292,14 @@ export async function findTargetUser(id: string): Promise<{ user_id: string; sta
 
 // Everyone else (staff and drivers) may message anyone and be in any group
 // (user 2026-12-05). The one exception is vendor drivers: they work for an
-// outside company and are crewed booking by booking, so they message staff
-// one-to-one only. No driver (company or vendor) and a vendor driver message
-// each other, in either direction, and a vendor driver is never in a group
-// chat, not even one the office makes.
+// outside company and are crewed booking by booking, so, as with a contracted
+// carrier talking only to dispatch, they message the Operations Manager and the
+// Company Admin one-to-one, and nobody else (user 2026-12-06). The rule runs
+// both ways: no other role or driver messages a vendor driver either, and a
+// vendor driver is never in a group chat, not even one the office makes.
 export const VENDOR_DRIVER_GROUP_BLOCK = 'Vendor drivers cannot be in group chats'
-const VENDOR_DRIVER_PAIR_BLOCK = 'Vendor drivers message office staff only, not other drivers'
+export const VENDOR_DRIVER_CONTACT_ROLES: readonly string[] = ['operations_manager', 'admin']
+const VENDOR_DRIVER_PAIR_BLOCK = 'Vendor drivers message only the Operations Manager and the Company Admin'
 
 /** Which of `userIds` are vendor drivers (drivers.is_external). */
 export async function vendorDriverIds(userIds: string[]): Promise<Set<string>> {
@@ -324,9 +326,11 @@ export async function messagingBlockReason(
     if (sender.role === 'driver') return 'Drivers and clients cannot message each other'
     return 'Clients are answered in Support, not Messages'
   }
-  if (sender.role === 'driver' && target.role === 'driver'
-    && (await vendorDriverIds([sender.user_id, target.user_id])).size)
-    return VENDOR_DRIVER_PAIR_BLOCK
+  const drivers = [sender, target].filter(p => p.role === 'driver').map(p => p.user_id)
+  if (!drivers.length) return null
+  const vendor = await vendorDriverIds(drivers)
+  if (vendor.has(sender.user_id) && !VENDOR_DRIVER_CONTACT_ROLES.includes(target.role)) return VENDOR_DRIVER_PAIR_BLOCK
+  if (vendor.has(target.user_id) && !VENDOR_DRIVER_CONTACT_ROLES.includes(sender.role)) return VENDOR_DRIVER_PAIR_BLOCK
   return null
 }
 
@@ -343,20 +347,24 @@ async function activeUsers(): Promise<MessagableUser[]> {
   return users.map(u => ({ ...u, is_vendor_driver: vendor.has(u.user_id) }))
 }
 
-/** Staff: every active staff member and driver, never a client. */
-export async function getMessagableUsersForStaff(currentUserId: string): Promise<MessagableUser[]> {
+/**
+ * Staff: every active staff member and driver, never a client. Vendor drivers
+ * only for the Operations Manager and the Company Admin.
+ */
+export async function getMessagableUsersForStaff(currentUserId: string, currentRole: string): Promise<MessagableUser[]> {
   const users = await activeUsers()
-  return users.filter(u => u.user_id !== currentUserId)
+  const seesVendor = VENDOR_DRIVER_CONTACT_ROLES.includes(currentRole)
+  return users.filter(u => u.user_id !== currentUserId && (seesVendor || !u.is_vendor_driver))
 }
 
 /**
- * A driver: all staff, plus the other drivers unless a vendor driver is on
- * either side (a vendor driver sees staff only; a company driver doesn't see
- * vendor drivers). Never a client.
+ * A company driver: all staff and the other company drivers. A vendor driver:
+ * the Operations Manager and the Company Admin only. Never a client.
  */
 export async function getMessagableUsersForDriver(driverUserId: string): Promise<MessagableUser[]> {
   const users = await activeUsers()
   const meVendor = users.find(u => u.user_id === driverUserId)?.is_vendor_driver ?? false
-  return users.filter(u => u.user_id !== driverUserId
-    && (u.role !== 'driver' || (!meVendor && !u.is_vendor_driver)))
+  return users.filter(u => u.user_id !== driverUserId && (meVendor
+    ? VENDOR_DRIVER_CONTACT_ROLES.includes(u.role)
+    : !u.is_vendor_driver))
 }
