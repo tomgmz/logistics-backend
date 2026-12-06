@@ -187,7 +187,7 @@ const VEHICLE_PATHS: Record<string, string> = {
 }
 
 // Deep-link a recipient to their own module page focused on the booking. The
-// `?booking=` param carries the booking number without "BK-" (202611-00193),
+// `?booking=` param carries the booking's masked code (lib/booking-ref bookingUrlKey),
 // never the internal id; the web resolves it. Mobile clients route off
 // `data.booking_id` directly. Roles fall back to the admin page.
 function actionUrlForRole(

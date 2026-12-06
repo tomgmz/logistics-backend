@@ -7,7 +7,7 @@
  * record is still access-checked.
  */
 
-export type MaskedKind = 'client' | 'vehicle' | 'report' | 'request' | 'issue' | 'conversation'
+export type MaskedKind = 'client' | 'vehicle' | 'report' | 'request' | 'issue' | 'conversation' | 'booking'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CODE = /^[A-Za-z0-9_-]{22}$/

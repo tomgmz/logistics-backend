@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js'
+import { maskId } from './masked-id.js'
 
 /**
  * The booking number people quote.
@@ -39,12 +40,16 @@ export function referenceFromUrlKey(key: string): string | null {
   return `BK-${m[1]}-${m[2].padStart(5, '0')}`
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
- * What goes after `?booking=` in a link: `202611-00193`. A booking with no
- * reference (shouldn't happen: the trigger always sets one) falls back to its
- * id, which the web still opens.
+ * What goes after `?booking=` in a link: the booking_id masked with
+ * lib/masked-id.ts (kind 'booking'; user 2026-12-06: no booking number in an
+ * address either). The web's lib/booking-url.ts decodes it. Without a usable id
+ * (shouldn't happen) it falls back to the number, which the web still opens.
  */
 export function bookingUrlKey(reference: string | null | undefined, bookingId: string): string {
+  if (UUID.test(bookingId)) return maskId('booking', bookingId)
   const ref = reference ? referenceFromUrlKey(reference) : null
   return ref ? ref.slice(3) : bookingId
 }
