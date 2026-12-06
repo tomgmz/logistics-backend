@@ -1,5 +1,3 @@
-import { HttpError } from '../../lib/http-error.js'
-import { PHONE_TAKEN_MESSAGE } from '../../lib/phone-unique.js'
 import { Request, Response } from 'express'
 import { getRequestMeta, param } from '../../lib/controller-utils.js'
 import * as ITAdminService from '../../services/admin/it-admin.service.js'
@@ -66,14 +64,7 @@ const HANDOVER_CONFLICTS = new Set([
   'NOT_GM', 'SEAT_EMPTY', 'SEAT_TAKEN', 'SEAT_CHANGED', 'TAKEOVER_WAITING', 'NOT_OUTGOING',
   // Immediate revocation (2026-12-01).
   'NOT_REVOKED',
-  // Finish Handover by the previous IT Administrator (2026-12-06).
-  'NOT_RENDERING',
-  // The replacement's email is already used, or is an archived IT Administrator's (2026-12-06).
-  'EMAIL_TAKEN', 'ARCHIVED_IT_ADMIN', 'NOT_ARCHIVED',
 ])
-
-/** Refusals about one form field, so the web shows them under that field. */
-const FIELD_FOR_CODE: Record<string, string> = { EMAIL_TAKEN: 'email', ARCHIVED_IT_ADMIN: 'email' }
 
 /** One handler shape for every handover step. The actor is always the caller. */
 function handoverStep(
@@ -88,12 +79,8 @@ function handoverStep(
       res.status(created ? 201 : 200).json({ status: 'success', message, data: data ?? null })
     } catch (err: any) {
       console.error('IT ADMIN HANDOVER ERROR:', err)
-      // An HttpError (e.g. the mobile number already used) carries its own status.
-      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409
-        : err instanceof HttpError ? err.status
-        : statusForError(err)
-      const field = FIELD_FOR_CODE[err?.code] ?? (err?.message === PHONE_TAKEN_MESSAGE ? 'phone' : undefined)
-      res.status(status).json({ status: 'error', code: err.code, message: err.message, ...(field && { field }) })
+      const status = HANDOVER_CONFLICTS.has(err?.code) ? 409 : statusForError(err)
+      res.status(status).json({ status: 'error', code: err.code, message: err.message })
     }
   }
 }
@@ -119,24 +106,6 @@ export const replaceSuccessor = handoverStep(
 export const cancelHandover = handoverStep(
   (_req, actor) => ITAdminService.cancelHandover(actor),
   'Handover cancelled. The IT Administrator keeps the role.',
-)
-/** Continue on the replacement form: is the email or the mobile number already used? (2026-12-06) */
-export async function checkSuccessor(req: Request, res: Response) {
-  try {
-    const data = await ITAdminService.checkSuccessorDetails(req.body)
-    res.status(200).json({ status: 'success', data })
-  } catch (err: any) {
-    res.status(500).json({ status: 'error', message: err.message })
-  }
-}
-
-export const finishRender = handoverStep(
-  (_req, actor) => ITAdminService.finishRender(actor),
-  'Handover finished. Your account is closed.',
-)
-export const endPredecessor = handoverStep(
-  (req, actor) => ITAdminService.endPredecessorRender(String(req.params.id), actor),
-  "The previous IT Administrator's access has ended.",
 )
 export const startTakeover = handoverStep(
   (req, actor) => ITAdminService.startEmergencyTakeover(req.body.reason, actor),

@@ -51,8 +51,6 @@ export interface ITAdminSuccessorInput {
   suffix?:      string | null
   email:        string
   phone?:       string
-  /** Bring back the archived IT Administrator who owns this email (2026-12-06). */
-  reuse_archived?: boolean
 }
 
 /** Starting a handover: why, and the successor if one is already known. */

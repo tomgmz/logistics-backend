@@ -9,7 +9,7 @@ import { logSystem } from '../../lib/log-system.js'
 import { deleteAuthUserSafely } from '../../lib/auth-helpers.js'
 import { invalidateUserPermissions } from '../../middlewares/moduleAccess.middleware.js'
 import * as ResetModel from '../../models/auth/password-reset.model.js'
-import { assertPhoneAvailable, PHONE_TAKEN_MESSAGE } from '../../lib/phone-unique.js'
+import { assertPhoneAvailable } from '../../lib/phone-unique.js'
 import { errorMessage } from '../../lib/error-message.js'
 import { invalidateStandinCache } from '../../lib/it-standin.js'
 import * as notificationModel from '../../models/notification/notification.model.js'
@@ -156,19 +156,8 @@ export async function activateITAdmin(
  *   2. They ADD the successor whenever one is found: an it_admin account with an
  *      emailed temporary password (7 days).
  *   3. The successor CONFIRMS by setting their own password (first sign-in, or
- *      the IT Admin emailed-code reset). completeHandoverOnConfirm closes the
- *      handover: the successor holds the role from then on.
- *   4. The outgoing IT Admin KEEPS their access until their render date
- *      (users.render_ends_at), alongside the new one (user 2026-12-06: they were
- *      archived a minute after the replacement confirmed, 29 days early). Google
- *      Workspace and Microsoft Entra recommend two or more top admins; NIST SP
- *      800-53 PS-4 / ISO 27001 A.5.11 remove access at the end of employment,
- *      not when a successor activates. archiveFinishedRenders (render
- *      scheduler) archives them on that date; they can leave sooner with
- *      Finish Handover (finishRender), and the new IT Admin can deactivate or
- *      archive them from User Management. An emergency takeover, a revoked
- *      (deactivated) IT Admin, or one already past the date is archived at
- *      confirmation, as before.
+ *      the IT Admin emailed-code reset). completeHandoverOnConfirm ends the
+ *      render at once and archives the outgoing account.
  *
  * The 30 days is a target only. Without a confirmed successor the outgoing IT
  * Admin stays active past it, because there must never be zero IT Admins: every
@@ -303,37 +292,6 @@ export async function addItAdminToEmptySeat(input: ITAdminSuccessorInput, actorI
   if (await ITAdminModel.findOpenHandover()) throw rpcRefusal('HANDOVER_OPEN')!
   if (await ITAdminModel.findSeatForTakeover()) {
     throw coded('There is already an IT Administrator. Use Take Over if they cannot be reached.', 'SEAT_TAKEN')
-  }
-  const returning = await resolveSuccessorEmail(input)
-  if (returning) {
-    // The same archived account takes the empty seat (2026-12-06).
-    await assertPhoneAvailable(input.phone, returning)
-    const password = await reopenAuth(returning)
-    const { data: back, error: backErr } = await supabase.from('users')
-      .update({
-        status: 'active', must_change_password: true, render_ends_at: null,
-        locked_until: null, failed_login_attempts: 0, lockup_count: 0,
-        first_name: input.first_name, last_name: input.last_name,
-        middle_name: input.middle_name ?? null, suffix: input.suffix ?? null, phone: input.phone ?? null,
-      })
-      .eq('user_id', returning).eq('role', 'it_admin').eq('status', 'archived')
-      .select('*').maybeSingle()
-    if (backErr || !back) {
-      await banArchivedAuthUser(returning).catch(() => {})
-      if (backErr?.code === '23505') throw coded('There is already an IT Administrator. Reload the page.', 'SEAT_TAKEN')
-      if (backErr) throw backErr
-      throw coded('That account is no longer archived. Reload and try again.', 'NOT_ARCHIVED')
-    }
-    invalidateUserPermissions(returning)
-    sendWelcomeEmail({ to: input.email, firstName: input.first_name ?? null, role: 'it_admin', password })
-      .catch((err: unknown) => console.error(`WELCOME_EMAIL_FAILED for returning it_admin ${returning}:`, errorMessage(err)))
-    logEvent({
-      user_id:     actorId,
-      log_type:    'user_management',
-      action:      'it_admin_added_by_gm',
-      description: `No IT Administrator on record: General Manager ${personName(gm)} brought back the archived IT Administrator ${input.email} (${returning})`,
-    })
-    return back
   }
   await assertPhoneAvailable(input.phone)
 
@@ -515,24 +473,9 @@ export async function getHandoverStatus(actorId: string) {
     ? { user_id: gm.user_id, email: gm.email, first_name: gm.first_name, last_name: gm.last_name }
     : null
 
-  // After a handover closed: the previous IT Admin still has access until their
-  // render date. They see it as `rendering`; the new one sees `predecessors`.
-  let rendering: { render_ends_at: string } | null = null
-  let predecessors: { user_id: string; email: string; first_name: string | null; last_name: string | null; render_ends_at: string }[] = []
-  if (!mine && !actorIsGm) {
-    const list = await findRenderingPredecessors()
-    const self = list.find((u) => u.user_id === actorId)
-    if (self) rendering = { render_ends_at: self.render_ends_at as string }
-    else predecessors = list as typeof predecessors
-  }
-
   return {
     render_days: RENDER_DAYS,
     emergency_wait_days: EMERGENCY_WAIT_DAYS,
-    /** The caller is the previous IT Admin: their replacement holds the role; access ends on this date (Finish Handover leaves sooner). */
-    rendering,
-    /** The caller holds the role: previous IT Admins who still have access until their render date. */
-    predecessors,
     /** 'outgoing' = the resigning IT Admin; 'standin' = the General Manager, who handles it when the IT Administrator is not there. */
     viewer: mine ? (isStandin ? 'standin' : 'outgoing') : actorIsGm ? 'standin' : null,
     /** General Manager with nothing open: the IT Administrator on record, or null when the seat is empty. */
@@ -596,104 +539,6 @@ export async function startHandover(input: StartHandoverInput, actorId: string) 
   return { handover, successor }
 }
 
-const EMAIL_TAKEN_MESSAGE = 'This email is already used by another account.'
-const ARCHIVED_IT_ADMIN_MESSAGE = 'This email belongs to an archived IT Administrator account. Bring that account back instead of creating a new one.'
-
-/**
- * Who already uses this email (2026-12-06). Every account keeps its email
- * when archived (Supabase Auth and users_email_key are unique), so a new
- * account can never take it: 'archived_it_admin' can be brought back instead.
- */
-async function emailOwner(email: string) {
-  const existing = await ITAdminModel.findByEmail(email)
-  if (!existing) return { kind: 'free' as const, existing: null }
-  if (existing.role === 'it_admin' && existing.status === 'archived') return { kind: 'archived_it_admin' as const, existing }
-  return { kind: 'taken' as const, existing }
-}
-
-/**
- * Continue on the replacement form (2026-12-06): checks the email and mobile
- * before the password step, so a taken one shows under its field at once
- * instead of after the password. The add itself checks again.
- */
-export async function checkSuccessorDetails(input: { email: string; phone?: string }) {
-  const owner = await emailOwner(input.email)
-  let phone: 'free' | 'taken' = 'free'
-  try {
-    // An archived IT Administrator brought back keeps their own number.
-    await assertPhoneAvailable(input.phone, owner.kind === 'archived_it_admin' ? owner.existing.user_id : null)
-  } catch (err) {
-    if ((err as { status?: number })?.status !== 409) throw err
-    phone = 'taken'
-  }
-  return {
-    email: owner.kind,
-    email_message: owner.kind === 'taken' ? EMAIL_TAKEN_MESSAGE : owner.kind === 'archived_it_admin' ? ARCHIVED_IT_ADMIN_MESSAGE : null,
-    archived: owner.kind === 'archived_it_admin'
-      ? {
-          first_name:  owner.existing.first_name,
-          last_name:   owner.existing.last_name,
-          middle_name: owner.existing.middle_name,
-          suffix:      owner.existing.suffix,
-          phone:       owner.existing.phone,
-        }
-      : null,
-    phone,
-    phone_message: phone === 'taken' ? PHONE_TAKEN_MESSAGE : null,
-  }
-}
-
-/**
- * The email's owner decides the path: free → a new account; an archived IT
- * Administrator → bring them back when asked (reuse_archived); anyone else → refused.
- */
-async function resolveSuccessorEmail(input: ITAdminSuccessorInput) {
-  const owner = await emailOwner(input.email)
-  if (owner.kind === 'taken') throw coded(EMAIL_TAKEN_MESSAGE, 'EMAIL_TAKEN')
-  if (owner.kind === 'archived_it_admin' && !input.reuse_archived) throw coded(ARCHIVED_IT_ADMIN_MESSAGE, 'ARCHIVED_IT_ADMIN')
-  return owner.kind === 'archived_it_admin' ? owner.existing.user_id : null
-}
-
-/** A fresh temporary password and the sign-in ban lifted, for an archived account coming back. */
-async function reopenAuth(userId: string): Promise<string> {
-  const password = generateSecurePassword()
-  const { error } = await supabase.auth.admin.updateUserById(userId, { password, ban_duration: 'none' })
-  if (error) throw new Error(`Could not reopen the account's sign-in: ${error.message}`)
-  return password
-}
-
-/** Bring an archived IT Administrator back as the open handover's replacement. */
-async function bringBackSuccessor(handover: ITAdminHandover, userId: string, input: ITAdminSuccessorInput, actorId: string) {
-  await assertPhoneAvailable(input.phone, userId)
-  const password = await reopenAuth(userId)
-  let back
-  try {
-    back = await ITAdminModel.bringBackAsSuccessor(handover.outgoing_id, userId, {
-      first_name:  input.first_name,
-      last_name:   input.last_name,
-      middle_name: input.middle_name ?? null,
-      suffix:      input.suffix ?? null,
-      phone:       input.phone ?? null,
-    })
-  } catch (err) {
-    // Nothing changed in the database: close the sign-in again.
-    await banArchivedAuthUser(userId).catch((e) => console.error('[it-admin] re-ban after a failed bring-back failed', userId, e))
-    const msg = (err as Error).message
-    if (msg === 'NOT_ARCHIVED') throw coded('That account is no longer archived. Reload and try again.', 'NOT_ARCHIVED')
-    throw rpcRefusal(msg) ?? err
-  }
-  invalidateUserPermissions(userId)
-  sendWelcomeEmail({ to: input.email, firstName: input.first_name ?? null, role: 'it_admin', password })
-    .catch((err: unknown) => console.error(`WELCOME_EMAIL_FAILED for returning it_admin ${userId}:`, errorMessage(err)))
-  logEvent({
-    user_id:     actorId,
-    log_type:    'user_management',
-    action:      'it_admin_successor_added',
-    description: `Archived IT Administrator ${input.email} (${userId}) brought back as the replacement; the handover ends when they set their own password`,
-  })
-  return back
-}
-
 /** Step 2: the successor's account, created with an emailed temporary password. */
 export async function addSuccessor(input: ITAdminSuccessorInput, actorId: string) {
   const handover = await openHandoverOf(actorId, { allowStandin: true })
@@ -704,8 +549,6 @@ export async function addSuccessor(input: ITAdminSuccessorInput, actorId: string
   if (isEmergency(handover) && handover.outgoing_id !== actorId && !handover.standin_activated_at) {
     throw coded(`You can add the new IT Administrator once the waiting period ends (${formatManilaTimestamp(handover.render_due_at)}), if the IT Administrator has not cancelled.`, 'TAKEOVER_WAITING')
   }
-  const returning = await resolveSuccessorEmail(input)
-  if (returning) return bringBackSuccessor(handover, returning, input, actorId)
   await assertPhoneAvailable(input.phone)
 
   const password = generateSecurePassword()
@@ -981,46 +824,19 @@ async function archiveAccount(userId: string) {
 /**
  * Step 3, called when an IT Admin sets their own password (first sign-in or the
  * emailed-code reset). If they are the pending successor of the open handover,
- * the handover closes and they hold the role. The outgoing IT Admin keeps their
- * access until their render date (step 4 above), unless the handover was an
- * emergency takeover, they were deactivated, or the date has already passed:
- * then they are archived now. A no-op for anyone else.
+ * the render ends now and the outgoing account is archived. A no-op otherwise.
  * Never throws: the password change itself has already succeeded.
  */
 export async function completeHandoverOnConfirm(userId: string): Promise<void> {
   try {
-    // Read before the RPC closes it: whether this was a normal resignation.
-    const handover = await ITAdminModel.findOpenHandover()
     const { data: outgoingId, error } = await supabase.rpc('complete_it_admin_handover', { p_successor_id: userId })
     if (error) throw error
     if (!outgoingId) return
     // The stand-in (if one took over) loses the IT Administrator powers now.
     invalidateStandinCache()
 
-    const { data: outgoing } = await supabase.from('users')
-      .select('user_id, email, first_name, last_name, status, render_ends_at')
-      .eq('user_id', outgoingId as string).maybeSingle()
-    const { data: incoming } = await supabase.from('users')
-      .select('first_name, last_name, email').eq('user_id', userId).maybeSingle()
-
-    const keepsAccess = !!outgoing
-      && outgoing.status === 'active'
-      && !!outgoing.render_ends_at
-      && new Date(outgoing.render_ends_at).getTime() > Date.now()
-      && !!handover && handover.outgoing_id === outgoingId
-      && !isEmergency(handover)
-      && !handover.standin_activated_at
-
-    if (!keepsAccess) {
-      // Already archived when a stand-in took over on day 30; archiving again is harmless.
-      await archiveAccount(outgoingId as string)
-    } else {
-      invalidateUserPermissions(outgoingId as string)
-      const until = formatManilaTimestamp(outgoing!.render_ends_at as string)
-      void notifyHandover([outgoingId as string], 'Your replacement has taken over',
-        `${incoming ? personName(incoming) : 'Your replacement'} set their password and is now the IT Administrator. You keep your access until ${until} to help them settle in; choose Finish Handover on your dashboard to leave sooner.`,
-        '/it_admin/dashboard')
-    }
+    // Already archived when a stand-in took over on day 30; archiving again is harmless.
+    await archiveAccount(outgoingId as string)
 
     // The new IT Admin inherits an honest reset queue.
     await ResetModel.expireStale().catch(() => {})
@@ -1030,87 +846,11 @@ export async function completeHandoverOnConfirm(userId: string): Promise<void> {
       user_id:     userId,
       log_type:    'user_management',
       action:      'it_admin_handover_completed',
-      description: keepsAccess
-        ? `IT Administrator handover completed: ${userId} set their password and holds the role; the previous IT Administrator ${outgoingId} keeps access until ${outgoing!.render_ends_at}`
-        : `IT Administrator handover completed: ${userId} set their password and holds the role; the previous IT Administrator ${outgoingId} was archived`,
+      description: `IT Administrator handover completed: ${userId} set their password and holds the role; the previous IT Administrator ${outgoingId} was archived`,
     })
   } catch (err) {
     console.error('[it-admin] completing the handover failed; the render scheduler retries', userId, err)
   }
-}
-
-/**
- * Active IT Admins still serving a render whose handover is already over (their
- * replacement confirmed). Excludes the outgoing IT Admin of a handover still
- * open: they stay until someone confirms or the General Manager takes over.
- */
-async function findRenderingPredecessors() {
-  const open = await ITAdminModel.findOpenHandover()
-  const { data, error } = await supabase.from('users')
-    .select('user_id, email, first_name, last_name, render_ends_at')
-    .eq('role', 'it_admin')
-    .eq('status', 'active')
-    .not('render_ends_at', 'is', null)
-  if (error) throw error
-  return (data ?? []).filter((u) => u.user_id !== open?.outgoing_id)
-}
-
-/**
- * Render scheduler: the previous IT Admin's render date has come, so their
- * account closes (archived, signed out). Returns how many were archived.
- */
-export async function archiveFinishedRenders(): Promise<number> {
-  const due = (await findRenderingPredecessors())
-    .filter((u) => new Date(u.render_ends_at as string).getTime() <= Date.now())
-  for (const u of due) {
-    await archiveAccount(u.user_id)
-    logEvent({
-      user_id:     null,
-      log_type:    'user_management',
-      action:      'it_admin_render_ended',
-      description: `Render time ended for the previous IT Administrator ${u.email} (${u.user_id}); account archived`,
-    })
-  }
-  return due.length
-}
-
-/**
- * Finish Handover: the previous IT Admin leaves before their render date. Their
- * account is archived and signed out now. Only once their replacement holds the
- * role (never the outgoing of a handover still open: that would leave nobody).
- */
-export async function finishRender(actorId: string): Promise<void> {
-  const mine = (await findRenderingPredecessors()).find((u) => u.user_id === actorId)
-  if (!mine) {
-    throw coded('You can finish only after your replacement has set their password.', 'NOT_RENDERING')
-  }
-  await archiveAccount(actorId)
-  logEvent({
-    user_id:     actorId,
-    log_type:    'user_management',
-    action:      'it_admin_render_finished',
-    description: `The previous IT Administrator ${mine.email} finished their handover early (render was until ${mine.render_ends_at}); account archived`,
-  })
-}
-
-/**
- * The IT Administrator who now holds the role ends a previous IT Admin's
- * access before their render date (e.g. they left early or no longer need it).
- */
-export async function endPredecessorRender(targetId: string, actorId: string): Promise<void> {
-  const seat = await ITAdminModel.findSeatHolders()
-  if (!seat.some((s) => s.user_id === actorId)) {
-    throw coded('Only the IT Administrator who holds the role can end a previous IT Administrator\'s access.', 'NOT_SEAT_HOLDER')
-  }
-  const target = (await findRenderingPredecessors()).find((u) => u.user_id === targetId)
-  if (!target) throw coded('That account is not a previous IT Administrator with access left.', 'NOT_RENDERING')
-  await archiveAccount(targetId)
-  logEvent({
-    user_id:     actorId,
-    log_type:    'user_management',
-    action:      'it_admin_render_ended_early',
-    description: `Access of the previous IT Administrator ${target.email} (${targetId}) ended early by the current IT Administrator (render was until ${target.render_ends_at}); account archived`,
-  })
 }
 
 /**

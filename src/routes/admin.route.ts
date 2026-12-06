@@ -13,7 +13,7 @@ import { createTruckModelSchema, updateTruckModelSchema }             from '../s
 import { createGeneralManagerSchema, updateGeneralManagerSchema }     from '../schema/admin/general_manager.schema.js'
 import { createFleetAdminSchema, updateFleetAdminSchema }             from '../schema/admin/admin_roles.schema.js'
 import { createOperationsAdminSchema, updateOperationsAdminSchema }   from '../schema/admin/admin_roles.schema.js'
-import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema, checkSuccessorSchema, revokeItAdminSchema } from '../schema/admin/it-admin.schema.js'
+import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema, revokeItAdminSchema } from '../schema/admin/it-admin.schema.js'
 import { assignBookingSchema, replaceCrewSchema, updateDeliveryStatusSchema, officeStepSchema, officeIncidentSchema, lateAcceptSchema, lateDismissSchema } from '../schema/admin/assignment.schema.js'
 import * as OfficeProgressController from '../controllers/admin/office-progress.controller.js'
 import * as AdminController           from '../controllers/admin/admin.controller.js'
@@ -347,8 +347,7 @@ router.post('/operations-admins/:id/restore', authenticate, isItAdmin, lockGuard
 router.get('/it-admins',        authenticate, isItAdmin, ITAdminController.getAllITAdmins)
 // The handover, run by the outgoing IT Admin on themselves (2026-10-25): start
 // the 30-day render, add the successor (now or later), resend their sign-in
-// email, replace them, or cancel. It ends when the successor sets a password;
-// the outgoing IT Admin keeps access until their render date (or Finish).
+// email, replace them, or cancel. It ends when the successor sets a password.
 // The General Manager handles it whenever the IT Administrator is not there
 // (2026-11-27): status and the successor steps; the service checks they are the
 // active General Manager. Start and cancel stay the IT Administrator's own.
@@ -358,16 +357,10 @@ router.get('/it-admins/handover',                  authenticate, isHandoverHandl
 // the guesses, requirePassword checks it and drops it from the body.
 const pw = (action: string) => [stepUpLimiter, requirePassword(action)]
 router.post('/it-admins/handover/start',           authenticate, isItAdmin, ...pw('Start IT Administrator handover'), validate(startHandoverSchema), ITAdminController.startHandover)
-// Continue on the replacement form checks the email and mobile first (2026-12-06), no password.
-router.post('/it-admins/handover/successor/check', authenticate, isHandoverHandler, validate(checkSuccessorSchema), ITAdminController.checkSuccessor)
 router.post('/it-admins/handover/successor',       authenticate, isHandoverHandler, ...pw('Add replacement IT Administrator'), validate(itAdminSuccessorSchema), ITAdminController.addSuccessor)
 router.post('/it-admins/handover/successor/resend', authenticate, isHandoverHandler, ...pw('Resend replacement sign-in email'), ITAdminController.resendSuccessor)
 router.post('/it-admins/handover/successor/replace', authenticate, isHandoverHandler, ...pw('Replace replacement IT Administrator'), ITAdminController.replaceSuccessor)
 router.post('/it-admins/handover/cancel',          authenticate, isHandoverHandler, ...pw('Cancel IT Administrator handover'), ITAdminController.cancelHandover)
-// The previous IT Administrator keeps access until their render date once the
-// replacement confirmed (2026-12-06); this ends it sooner (archived, signed out).
-router.post('/it-admins/handover/finish',          authenticate, isItAdmin, ...pw('Finish IT Administrator handover'), ITAdminController.finishRender)
-router.post('/it-admins/handover/predecessor/:id/end', authenticate, isItAdmin, ...pw('End previous IT Administrator access'), ITAdminController.endPredecessor)
 // The IT Administrator can't be reached (2026-11-27): the General Manager asks
 // to take over (the IT Administrator is emailed and can cancel for 3 days), or,
 // with no IT Administrator on record at all, adds one. The service checks the

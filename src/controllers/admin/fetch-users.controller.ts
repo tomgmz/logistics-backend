@@ -54,7 +54,6 @@ export async function getUserDirectory(req: Request, res: Response) {
       filters:   UserDirectory.parseFilterRules(req.query.filters),
       search:    typeof req.query.search === 'string' ? req.query.search.trim() : '',
       excludeId: userId ?? undefined,
-      withArchivedItAdmins: req.user?.role === 'it_admin',
     })
     // Name A to Z (last name, then first): the order the Order toggle flips
     // (2026-11-19). Each role's own query used to decide, so it varied by tab.
