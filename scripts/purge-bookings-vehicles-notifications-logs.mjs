@@ -5,6 +5,9 @@
  *   node scripts/purge-bookings-vehicles-notifications-logs.mjs --dry-run   # report only, rolls back
  *   node scripts/purge-bookings-vehicles-notifications-logs.mjs            # delete
  *
+ * Vehicle documents (documents.truck_id) go with their vehicle (ON DELETE
+ * CASCADE); their stored files are deleted too.
+ *
  * Survives: users, clients, drivers (an 'assigned' driver goes back to
  * 'available'), driver_reports (they lose their truck_id via ON DELETE SET
  * NULL), driver_locations (lose booking_id the same way), documents not tied to
@@ -77,6 +80,7 @@ try {
      union all select pickup_proof_photo_url from booking_trips
      union all select proof_photo_url from booking_trip_stops
      union all select file_url from documents where booking_id is not null
+     union all select file_url from documents where truck_id is not null
      union all select photo_url from truck_odometer_readings
      union all select receipt_url from truck_services
      union all select image_url from truck_models`,

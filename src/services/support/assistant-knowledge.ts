@@ -411,8 +411,9 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'accident or theft). It is a final status. Our team automatically opens a support ticket for you about it, ' +
     'and you are notified.'),
   P('ops-partly-failed', 'What does Partly Failed mean?',
-    'Partly Failed is shown under Delivered or Completed when at least one drop-off was delivered but another ' +
-    'could not be.'),
+    'Partly Failed is shown under Delivered or Completed when part of the goods could not be delivered: one ' +
+    'drop-off could not be, or, when the goods for a drop-off came in more than one trip, one of those trips ' +
+    'could not deliver its share.'),
   P('ops-problem-reported', 'What does Problem Reported mean?',
     'It shows under Delivered after you report a problem with the delivery. It stays until our team marks the ' +
     'problem resolved and tells you what was done; you then have 3 days to confirm the booking or report again.'),

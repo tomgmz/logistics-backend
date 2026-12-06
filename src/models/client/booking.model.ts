@@ -261,13 +261,20 @@ const RESUBMITTED_SQL = (t: string) => `COALESCE(${t}.resubmission_count, 0) > 0
 
 /**
  * "Partly failed" (user 2026-11-14): Delivered or Completed with at least one
- * drop-off failed. A tag like Resubmitted, not a status; a booking where NO
- * drop-off was delivered is status 'failed' instead.
+ * drop-off failed, or (2026-12-06) at least one run (trip stop) failed: each
+ * trip carries its own share of the load, so a failed run is goods that did
+ * not arrive even when another run delivered to the same drop-off. A tag like
+ * Resubmitted, not a status; a booking where NO drop-off was delivered is
+ * status 'failed' instead.
  */
 export const PARTLY_FAILED_SQL = (t: string) =>
-  `${t}.status IN ('delivered', 'completed') AND EXISTS (
+  `${t}.status IN ('delivered', 'completed') AND (EXISTS (
      SELECT 1 FROM booking_destinations pf
-      WHERE pf.booking_id = ${t}.booking_id AND pf.status = 'failed')`
+      WHERE pf.booking_id = ${t}.booking_id AND pf.status = 'failed')
+   OR EXISTS (
+     SELECT 1 FROM booking_trip_stops pfs
+       JOIN booking_trips pft ON pft.trip_id = pfs.trip_id
+      WHERE pft.booking_id = ${t}.booking_id AND pfs.status = 'failed'))`
 
 /** Flagged late for the pick-up by delay.scheduler (approved, assigned or in transit), and not paused. */
 

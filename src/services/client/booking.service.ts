@@ -18,7 +18,7 @@ import { optimizeDestinationsService } from '../maps/routeOptimization.service.j
 import { invalidateEta } from '../maps/eta.service.js'
 import { MAX_DESTINATIONS_PER_BOOKING } from '../../lib/booking-limits.js'
 import { logEvent } from '../../lib/log-event.js'
-import { logSystem } from '../../lib/log-system.js'
+import { logSystem, logSystemError } from '../../lib/log-system.js'
 import { badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { requestDriverCallCheck } from '../notification/driver-call.scheduler.js'
 import { bookingRef, bookingRefById } from '../../lib/booking-ref.js'
@@ -1295,7 +1295,10 @@ async function completeBookingIfAllStopsDone(bookingId: string, actor: DriverAct
 
     await driverCompleteBookingService(bookingId, actor)
   } catch (err) {
+    // A booking that cannot close stays In Transit with its crew held, so it
+    // must reach System Logs, not only the server console.
     console.error('[booking] could not auto-complete booking', bookingId, err)
+    logSystemError('booking.auto_complete', 'server_error', err, { booking_id: bookingId })
   }
 }
 

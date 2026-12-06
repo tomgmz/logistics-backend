@@ -2,6 +2,7 @@ import TripModel from '../../models/client/trip.model.js'
 import { BookingModel } from '../../models/client/booking.model.js'
 import { noticeClientOfLaterDropoffs } from '../notification/stop-order-client-notice.js'
 import { logEvent } from '../../lib/log-event.js'
+import { logSystemError } from '../../lib/log-system.js'
 import * as TruckModel from '../../models/admin/truck.model.js'
 import { assertBookingVehicleInService, crewNamesOnBooking, crewOnBooking, releaseCrew } from '../admin/fleet-availability.service.js'
 import { notifyStage } from '../notification/notification.service.js'
@@ -966,7 +967,10 @@ async function completeTripIfAllStopsDone(
     // finishing the delivery, so it says so.
     await driverCompleteBookingService(bookingId, actor)
   } catch (err) {
+    // A booking that cannot close stays In Transit with its crew held, so it
+    // must reach System Logs, not only the server console.
     console.error('[trips] could not close trip/booking', tripId, err)
+    logSystemError('trips.close', 'server_error', err, { trip_id: tripId, booking_id: bookingId })
   }
 }
 

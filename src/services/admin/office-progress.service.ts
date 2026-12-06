@@ -120,11 +120,28 @@ export async function officeReportIncidentService(
   for (const s of chosen) {
     await TripModel.setStopProof(s.trip_stop_id, 'failed', null, null, fence, null)
     await supersedeLateConfirmations({ tripStopId: s.trip_stop_id })
-    // The bay is failed once nothing else is still bound for it.
+    // Once no run is still bound for the drop-off it gets its final status:
+    // delivered when any run unloaded there (each run carries its own share, so
+    // the failed run shows as the booking's "Partly Failed" tag, read from the
+    // trip stops), failed only when every run failed. Leaving it pending here
+    // kept the booking from closing (BK-202612-00001, 2026-12-06).
     const siblings = await TripModel.findStopsByDestinationId(s.destination_id)
     if (!siblings.some((x) => x.status === 'pending')) {
-      const anyDelivered = siblings.some((x) => x.status === 'delivered')
-      if (!anyDelivered) await BookingModel.updateDestinationStatus(s.destination_id, 'failed', null, null, fence as any)
+      const lastDelivered = siblings
+        .filter((x) => x.status === 'delivered')
+        .sort((a, b) => String(b.delivered_at ?? '').localeCompare(String(a.delivered_at ?? '')))[0]
+      if (lastDelivered) {
+        // The proof shown for the drop-off is that of the last run that unloaded there.
+        const position = lastDelivered.proof_latitude != null && lastDelivered.proof_longitude != null
+          ? { latitude: lastDelivered.proof_latitude, longitude: lastDelivered.proof_longitude, accuracy_m: lastDelivered.proof_accuracy_m ?? null }
+          : null
+        await BookingModel.updateDestinationStatus(
+          s.destination_id, 'delivered', lastDelivered.proof_photo_url ?? null, position,
+          { distance_m: lastDelivered.proof_distance_m ?? null, override_reason: lastDelivered.proof_override_reason ?? null },
+        )
+      } else {
+        await BookingModel.updateDestinationStatus(s.destination_id, 'failed', null, null, fence)
+      }
     }
   }
   for (const t of new Set(chosen.map((s) => s.trip.trip_id))) {
