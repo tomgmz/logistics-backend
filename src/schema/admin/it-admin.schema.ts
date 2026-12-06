@@ -9,12 +9,21 @@ export const updateITAdminSchema = z.object({
  * The successor's details. `created_by` is dropped from the core fields on
  * purpose: the actor is the outgoing IT Admin from the session, never the body.
  */
-export const itAdminSuccessorSchema = z.object(
-  (() => {
+export const itAdminSuccessorSchema = z.object({
+  ...(() => {
     const { created_by: _ignored, ...rest } = coreCreateFields()
     return rest
   })(),
-)
+  // The email is an archived IT Administrator's: bring that same account back
+  // instead of creating a second one (2026-12-06). Must be asked for explicitly.
+  reuse_archived: z.boolean().optional(),
+})
+
+/** Continue on the replacement form: are the email and mobile free (2026-12-06)? */
+export const checkSuccessorSchema = z.object({
+  email: z.string().trim().max(254),
+  phone: z.string().trim().max(32).optional(),
+})
 
 /** Starting a handover: why (kept on the audit record), and the successor if already known. */
 export const startHandoverSchema = z.object({

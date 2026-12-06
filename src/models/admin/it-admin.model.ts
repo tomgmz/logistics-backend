@@ -274,4 +274,68 @@ async function revokeSeatNow(expectedOutgoingId: string, gmId: string, reason: s
   }
 }
 
-export { findAll, findById, findActive, findSeatHolders, findOpenHandover, findConfirmedButOpen, updateHandover, create, update, remove, findSeatForTakeover, startEmergencyHandover, revokeSeatNow }
+/**
+ * Bring an archived IT Administrator back as the replacement of the open
+ * handover (2026-12-06): the same account, not a second one under the same
+ * email (Microsoft Entra / Google Workspace / Okta restore a returning user's
+ * identity). In one transaction the account turns active with a temporary
+ * password to change (must_change_password; the expiry trigger stamps 7 days)
+ * and becomes the handover's successor. `outgoingId` names the handover as
+ * add_it_admin_successor does. Throws NO_OPEN_HANDOVER, SUCCESSOR_PENDING or
+ * NOT_ARCHIVED.
+ */
+async function bringBackAsSuccessor(
+  outgoingId: string,
+  userId: string,
+  details: { first_name: string; last_name: string; middle_name: string | null; suffix: string | null; phone: string | null },
+) {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const open = await client.query<ITAdminHandover>(
+      `SELECT * FROM it_admin_handovers
+        WHERE outgoing_id = $1 AND ended_at IS NULL AND cancelled_at IS NULL
+        FOR UPDATE`,
+      [outgoingId],
+    )
+    if (!open.rowCount) { await client.query('ROLLBACK'); throw new Error('NO_OPEN_HANDOVER') }
+    if (open.rows[0].successor_id) { await client.query('ROLLBACK'); throw new Error('SUCCESSOR_PENDING') }
+    const back = await client.query(
+      `UPDATE users
+          SET status = 'active', must_change_password = true, render_ends_at = NULL,
+              locked_until = NULL, failed_login_attempts = 0, lockup_count = 0,
+              first_name = $2, last_name = $3, middle_name = $4, suffix = $5, phone = $6,
+              updated_at = now()
+        WHERE user_id = $1 AND role = 'it_admin' AND status = 'archived'
+        RETURNING *`,
+      [userId, details.first_name, details.last_name, details.middle_name, details.suffix, details.phone],
+    )
+    if (!back.rowCount) { await client.query('ROLLBACK'); throw new Error('NOT_ARCHIVED') }
+    await client.query(
+      `UPDATE it_admin_handovers SET successor_id = $2, successor_added_at = now() WHERE handover_id = $1`,
+      [open.rows[0].handover_id, userId],
+    )
+    await client.query('COMMIT')
+    return back.rows[0]
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+/** The account (any role, any status) that already uses this email, or null. */
+async function findByEmail(email: string) {
+  const { data, error } = await supabase
+    .from('users')
+    .select('user_id, role, status, first_name, last_name, middle_name, suffix, phone')
+    // Exact (emails are stored lowercased); ilike would read "_" as a wildcard.
+    .eq('email', email.trim().toLowerCase())
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data ?? null
+}
+
+export { bringBackAsSuccessor, findByEmail, findAll, findById, findActive, findSeatHolders, findOpenHandover, findConfirmedButOpen, updateHandover, create, update, remove, findSeatForTakeover, startEmergencyHandover, revokeSeatNow }

@@ -61,13 +61,17 @@ async function listStaff(
   filters: FilterRule[],
   search: string,
   excludeId?: string,
+  withArchivedItAdmins = false,
 ): Promise<any[]> {
   const pick = split(filters, 'status').is[0] ?? null
   if (tab === 'all-admins') {
-    // The Archive module also narrows by role.
-    const role = allowedValues(filters, 'role', STAFF_ROLES.split(','))
+    // The Archive module also narrows by role. The IT Administrator's Archive
+    // lists archived IT Administrators too, so former ones can be looked up
+    // (SOC 2 / ISO 27001 access reviews); they are never in a current list.
+    const roles = withArchivedItAdmins && pick === 'archived' ? `${STAFF_ROLES},it_admin` : STAFF_ROLES
+    const role = allowedValues(filters, 'role', roles.split(','))
     const { data } = await FetchUsersService.getUsers({
-      role:   role?.length ? role.join(',') : STAFF_ROLES,
+      role:   role?.length ? role.join(',') : roles,
       status: pick ?? CURRENT_STATUSES.join(','),
       excludeId,
     })
@@ -156,11 +160,13 @@ export async function listDirectory(params: {
   filters:    FilterRule[]
   search:     string
   excludeId?: string
+  /** The caller is the IT Administrator: their Archive also lists archived IT Administrators (view only, 2026-12-06). */
+  withArchivedItAdmins?: boolean
 }): Promise<{ rows: any[]; licenseFlagCount: number }> {
   const { tab, filters, search, excludeId } = params
 
   if (tab === 'all-admins' || tab in STAFF_ROLE) {
-    return { rows: await listStaff(tab as StaffTab | 'all-admins', filters, search, excludeId), licenseFlagCount: 0 }
+    return { rows: await listStaff(tab as StaffTab | 'all-admins', filters, search, excludeId, !!params.withArchivedItAdmins), licenseFlagCount: 0 }
   }
 
   if (tab === 'all') {
