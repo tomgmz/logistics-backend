@@ -541,10 +541,15 @@ export async function getAuthStatus(email: string): Promise<AuthStatusResponse> 
     return { locked: true, permanent: true }
   }
 
-  if (user.locked_until && new Date(user.locked_until) > new Date()) {
+  // Seconds are counted here, on the server's clock, and capped at one lock's
+  // length: the screen counts them down without reading the device clock.
+  const lockedUntil = user.locked_until ? new Date(user.locked_until) : null
+  const lockedMs    = lockedUntil ? lockedUntil.getTime() - Date.now() : 0
+  if (lockedUntil && lockedMs > 0) {
     return {
-      locked:       true,
-      locked_until: new Date(user.locked_until).toISOString(),
+      locked:         true,
+      locked_until:   lockedUntil.toISOString(),
+      locked_seconds: Math.min(ACCOUNT_LOCK_MINS * 60, Math.ceil(lockedMs / 1000)),
     }
   }
 

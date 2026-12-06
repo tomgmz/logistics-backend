@@ -13,6 +13,12 @@ export interface AuthStatusResponse {
   locked: boolean
   permanent?: boolean
   locked_until?: string
+  /**
+   * Seconds left on a temporary lock, counted on the server. Screens count down
+   * from this, not from locked_until: a device clock that is minutes off made a
+   * 3-minute lock show 5:50 (2026-12-06). locked_until stays for old app builds.
+   */
+  locked_seconds?: number
   // No role: asked before sign-in, it told strangers which address was the IT
   // Administrator's (security review 2026-11-19). See getAuthStatus.
 }
