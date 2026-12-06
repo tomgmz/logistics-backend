@@ -13,7 +13,7 @@ import { createTruckModelSchema, updateTruckModelSchema }             from '../s
 import { createGeneralManagerSchema, updateGeneralManagerSchema }     from '../schema/admin/general_manager.schema.js'
 import { createFleetAdminSchema, updateFleetAdminSchema }             from '../schema/admin/admin_roles.schema.js'
 import { createOperationsAdminSchema, updateOperationsAdminSchema }   from '../schema/admin/admin_roles.schema.js'
-import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema, revokeItAdminSchema } from '../schema/admin/it-admin.schema.js'
+import { updateITAdminSchema, startHandoverSchema, startTakeoverSchema, itAdminSuccessorSchema, checkSuccessorSchema, revokeItAdminSchema } from '../schema/admin/it-admin.schema.js'
 import { assignBookingSchema, replaceCrewSchema, updateDeliveryStatusSchema, officeStepSchema, officeIncidentSchema, lateAcceptSchema, lateDismissSchema } from '../schema/admin/assignment.schema.js'
 import * as OfficeProgressController from '../controllers/admin/office-progress.controller.js'
 import * as AdminController           from '../controllers/admin/admin.controller.js'
@@ -357,6 +357,8 @@ router.get('/it-admins/handover',                  authenticate, isHandoverHandl
 // the guesses, requirePassword checks it and drops it from the body.
 const pw = (action: string) => [stepUpLimiter, requirePassword(action)]
 router.post('/it-admins/handover/start',           authenticate, isItAdmin, ...pw('Start IT Administrator handover'), validate(startHandoverSchema), ITAdminController.startHandover)
+// Continue on the replacement form checks the email and mobile first (2026-12-06), no password.
+router.post('/it-admins/handover/successor/check', authenticate, isHandoverHandler, validate(checkSuccessorSchema), ITAdminController.checkSuccessor)
 router.post('/it-admins/handover/successor',       authenticate, isHandoverHandler, ...pw('Add replacement IT Administrator'), validate(itAdminSuccessorSchema), ITAdminController.addSuccessor)
 router.post('/it-admins/handover/successor/resend', authenticate, isHandoverHandler, ...pw('Resend replacement sign-in email'), ITAdminController.resendSuccessor)
 router.post('/it-admins/handover/successor/replace', authenticate, isHandoverHandler, ...pw('Replace replacement IT Administrator'), ITAdminController.replaceSuccessor)
@@ -365,6 +367,10 @@ router.post('/it-admins/handover/cancel',          authenticate, isHandoverHandl
 // to take over (the IT Administrator is emailed and can cancel for 3 days), or,
 // with no IT Administrator on record at all, adds one. The service checks the
 // caller is the active General Manager.
+// The General Manager starts the IT Administrator's normal 30-day handover for
+// them (2026-12-06), e.g. after a resignation letter: not a takeover; the IT
+// Administrator is emailed, keeps their account, and can cancel it.
+router.post('/it-admins/handover/start-for',       authenticate, isGm, ...pw('Start IT Administrator handover for them'), validate(startHandoverSchema), ITAdminController.startHandoverFor)
 router.post('/it-admins/handover/takeover',        authenticate, isGm, ...pw('Take over IT Administrator'), validate(startTakeoverSchema), ITAdminController.startTakeover)
 router.post('/it-admins/handover/empty-seat',      authenticate, isGm, ...pw('Add IT Administrator to empty seat'), validate(itAdminSuccessorSchema), ITAdminController.addToEmptySeat)
 // Immediate revocation (2026-12-01): dismissal or a suspected compromised

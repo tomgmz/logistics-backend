@@ -4,12 +4,12 @@ import { activateUserWithUnban, banArchivedAuthUser, deactivateUserWithBan, sign
 import * as WebauthnModel from '../../models/auth/webauthn.model.js'
 import { ITAdminHandover, ITAdminSuccessorInput, StartHandoverInput, UpdateITAdminInput } from '../../types/it-admin.types.js'
 import { logEvent } from '../../lib/log-event.js'
-import { formatManilaTimestamp, generateSecurePassword, sendItAdminRevokedEmail, sendItAdminTakeoverEmail, sendWelcomeEmail, TEMP_PASSWORD_TTL_DAYS } from '../../lib/mailer.js'
+import { formatManilaTimestamp, generateSecurePassword, sendItAdminHandoverStartedForEmail, sendItAdminRevokedEmail, sendItAdminTakeoverEmail, sendWelcomeEmail, TEMP_PASSWORD_TTL_DAYS } from '../../lib/mailer.js'
 import { logSystem } from '../../lib/log-system.js'
 import { deleteAuthUserSafely } from '../../lib/auth-helpers.js'
 import { invalidateUserPermissions } from '../../middlewares/moduleAccess.middleware.js'
 import * as ResetModel from '../../models/auth/password-reset.model.js'
-import { assertPhoneAvailable } from '../../lib/phone-unique.js'
+import { assertPhoneAvailable, PHONE_TAKEN_MESSAGE } from '../../lib/phone-unique.js'
 import { errorMessage } from '../../lib/error-message.js'
 import { invalidateStandinCache } from '../../lib/it-standin.js'
 import * as notificationModel from '../../models/notification/notification.model.js'
@@ -293,7 +293,7 @@ export async function addItAdminToEmptySeat(input: ITAdminSuccessorInput, actorI
   if (await ITAdminModel.findSeatForTakeover()) {
     throw coded('There is already an IT Administrator. Use Take Over if they cannot be reached.', 'SEAT_TAKEN')
   }
-  await assertPhoneAvailable(input.phone)
+  await assertSuccessorAvailable(input)
 
   const password = generateSecurePassword()
   const { data: authData, error: authError } = await supabase.auth.admin.createUser({
@@ -511,6 +511,8 @@ export async function startHandover(input: StartHandoverInput, actorId: string) 
     throw coded('There is no active General Manager to take over if your replacement has not started in 30 days. Ask for a General Manager account first.', 'BAD_STANDIN')
   }
 
+  // A replacement given now is checked before the render starts.
+  if (input.successor) await assertSuccessorAvailable(input.successor)
   const { data, error } = await supabase.rpc('start_it_admin_handover', {
     p_outgoing_id: actorId,
     p_reason:      input.reason,
@@ -539,6 +541,106 @@ export async function startHandover(input: StartHandoverInput, actorId: string) 
   return { handover, successor }
 }
 
+/**
+ * The General Manager starts the IT Administrator's normal handover for them
+ * (2026-12-06), e.g. after a resignation letter the IT Administrator did not
+ * enter themselves. Not a takeover: the same 30-day render, the IT
+ * Administrator keeps every page, and their account closes only when the
+ * replacement sets their password. They are emailed and notified at once and
+ * can Cancel Handover. The General Manager's password is checked on the route.
+ *
+ * The row records the IT Administrator as created_by (so it is not read as an
+ * emergency takeover); the audit log and the notices name the General Manager.
+ */
+export async function startHandoverForItAdmin(input: StartHandoverInput, actorId: string) {
+  const gm = await findActiveGm()
+  if (!gm || gm.user_id !== actorId) throw coded('Only the General Manager can start the handover for the IT Administrator.', 'NOT_GM')
+  const [seat] = await ITAdminModel.findSeatHolders()
+  if (!seat) {
+    throw coded('There is no active IT Administrator to start a handover for. Use Take Over or Add the IT Administrator instead.', 'SEAT_EMPTY')
+  }
+
+  // A replacement given now is checked before the render starts.
+  if (input.successor) await assertSuccessorAvailable(input.successor)
+  const { data, error } = await supabase.rpc('start_it_admin_handover', {
+    p_outgoing_id: seat.user_id,
+    p_reason:      input.reason,
+    p_render_days: RENDER_DAYS,
+  })
+  if (error) throw rpcRefusal(error.message) ?? new Error(`Could not start the handover: ${error.message}`)
+  const handover = data as ITAdminHandover
+  await pointStandinAtGm(handover, gm)
+  invalidateUserPermissions(seat.user_id)
+
+  logEvent({
+    user_id:     actorId,
+    log_type:    'user_management',
+    action:      'it_admin_handover_started',
+    description: `General Manager ${personName(gm)} started the handover of IT Administrator ${seat.email} (${seat.user_id}) for them; render target ${handover.render_due_at}. Reason: ${input.reason}`,
+  })
+
+  const due = formatManilaTimestamp(handover.render_due_at)
+  // Email first: it is also how they find out if they did not resign.
+  void sendItAdminHandoverStartedForEmail({ to: seat.email, firstName: seat.first_name ?? null, gmName: personName(gm), reason: input.reason, renderDueAt: due })
+    .catch((err: unknown) => logSystem({
+      log_level: 'error', event_type: 'email_event', source: 'it-admin.service',
+      message:   `IT Administrator handover-started email failed for ${seat.email}: ${errorMessage(err)}`,
+    }))
+  void notifyHandover([seat.user_id], 'The General Manager started your handover',
+    `${personName(gm)} started your IT Administrator handover. Your render time runs to ${due}; you keep your account until your replacement sets their password. Not leaving? Choose Cancel Handover.`,
+    '/it_admin/dashboard')
+  const admins = await notificationModel.resolveUserIdsByRoles(['admin']).catch(() => [] as string[])
+  void notifyHandover(admins, 'IT Administrator handover started',
+    `${personName(gm)} (General Manager) started the IT Administrator's handover; render target ${due}.`,
+    '/admin/dashboard')
+
+  const successor = input.successor ? await addSuccessor(input.successor, actorId) : null
+  return { handover, successor }
+}
+
+const EMAIL_TAKEN_MESSAGE = 'This email is already used by another account.'
+
+/**
+ * The replacement's email and mobile must be free. Every account keeps both
+ * when archived (Supabase Auth, users_email_key, users_phone_key), so an
+ * archived account's email is taken too. Runs before anything is created or
+ * started, so a refusal never leaves a half-done handover (2026-12-06: a
+ * taken email used to fail AFTER the handover had started).
+ */
+async function assertSuccessorAvailable(input: { email: string; phone?: string | null }): Promise<void> {
+  const { count, error } = await supabase
+    .from('users')
+    .select('user_id', { count: 'exact', head: true })
+    .eq('email', input.email.trim().toLowerCase())
+  if (error) throw error
+  if ((count ?? 0) > 0) throw coded(EMAIL_TAKEN_MESSAGE, 'EMAIL_TAKEN')
+  await assertPhoneAvailable(input.phone)
+}
+
+/**
+ * Continue on the replacement form (2026-12-06): the same checks, answered per
+ * field so the form shows them under the email and mobile before the password
+ * step. The add / start re-checks.
+ */
+export async function checkSuccessorDetails(input: { email: string; phone?: string }) {
+  const { count, error } = await supabase
+    .from('users')
+    .select('user_id', { count: 'exact', head: true })
+    .eq('email', input.email.trim().toLowerCase())
+  if (error) throw error
+  let phoneMessage: string | null = null
+  try {
+    await assertPhoneAvailable(input.phone)
+  } catch (err) {
+    if ((err as { status?: number })?.status !== 409) throw err
+    phoneMessage = PHONE_TAKEN_MESSAGE
+  }
+  return {
+    email_message: (count ?? 0) > 0 ? EMAIL_TAKEN_MESSAGE : null,
+    phone_message: phoneMessage,
+  }
+}
+
 /** Step 2: the successor's account, created with an emailed temporary password. */
 export async function addSuccessor(input: ITAdminSuccessorInput, actorId: string) {
   const handover = await openHandoverOf(actorId, { allowStandin: true })
@@ -549,7 +651,7 @@ export async function addSuccessor(input: ITAdminSuccessorInput, actorId: string
   if (isEmergency(handover) && handover.outgoing_id !== actorId && !handover.standin_activated_at) {
     throw coded(`You can add the new IT Administrator once the waiting period ends (${formatManilaTimestamp(handover.render_due_at)}), if the IT Administrator has not cancelled.`, 'TAKEOVER_WAITING')
   }
-  await assertPhoneAvailable(input.phone)
+  await assertSuccessorAvailable(input)
 
   const password = generateSecurePassword()
   const { data: authData, error: authError } = await supabase.auth.admin.createUser({

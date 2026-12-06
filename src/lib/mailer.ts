@@ -874,6 +874,61 @@ Your account is deactivated, not deleted. It can be turned back on. If you think
   })
 }
 
+// ── Handover started by the General Manager ─────────────────────────────────
+
+export interface ItAdminHandoverStartedForEmailParams {
+  to:        string
+  firstName: string | null
+  gmName:    string
+  reason:    string
+  /** The 30-day render target, already formatted (formatManilaTimestamp). */
+  renderDueAt: string
+}
+
+/**
+ * Sent to the IT Administrator when the General Manager starts their handover
+ * for them (2026-12-06), e.g. after a resignation letter. A security notice:
+ * if they did not resign, Cancel Handover stops it.
+ */
+export async function sendItAdminHandoverStartedForEmail(params: ItAdminHandoverStartedForEmailParams): Promise<void> {
+  const { to, firstName, gmName, reason, renderDueAt } = params
+  const name   = firstName ?? 'there'
+  const footer = 'This is a security notification about your IT Administrator account. It cannot be turned off.'
+  const html = layoutHtml({
+    label:     'IT Administrator Handover',
+    preheader: `The General Manager started your IT Administrator handover. Your render time runs to ${renderDueAt}.`,
+    blocks: [
+      greeting(name),
+      para(`<strong>${esc(gmName)}</strong> (General Manager) started your ${esc(APP_NAME)} IT Administrator handover. Your 30-day render time runs to <strong>${esc(renderDueAt)}</strong>.`),
+      quoted('Their reason', reason),
+      para('You keep your account and all your IT Administrator pages until your replacement signs in and sets their own password.'),
+      notice(`<strong>Not leaving?</strong> Sign in and choose <strong>Cancel Handover</strong> on your dashboard. You stay the IT Administrator.`),
+      para(`Questions: ${supportLink()}.`),
+    ],
+    footer,
+  })
+  const text = layoutText(`
+Hi ${name},
+
+${gmName} (General Manager) started your ${APP_NAME} IT Administrator handover. Your 30-day render time runs to ${renderDueAt}.
+
+Their reason: ${reason}
+
+You keep your account and all your IT Administrator pages until your replacement signs in and sets their own password.
+
+NOT LEAVING?
+Sign in and choose Cancel Handover on your dashboard. You stay the IT Administrator.
+
+Questions: ${APP_SUPPORT_EMAIL}.`, footer)
+
+  await deliver({
+    subject: 'The General Manager started your IT Administrator handover',
+    html, text,
+    to:   { email: to, name: firstName },
+    what: 'IT Administrator handover started email',
+  })
+}
+
 // ── Emergency IT Administrator takeover ─────────────────────────────────────
 
 export interface ItAdminTakeoverEmailParams {
@@ -1213,7 +1268,7 @@ export interface DeliveryConfirmEmailParams {
   bookingLabel:   string
   /** When it completes on its own, already formatted for reading. */
   autoCompleteOn: string
-  /** The booking in the link: its number without "BK-" (lib/booking-ref bookingUrlKey), never the internal id. */
+  /** The booking in the link: its masked code (lib/booking-ref bookingUrlKey), never the id or number. */
   bookingKey:     string
 }
 
