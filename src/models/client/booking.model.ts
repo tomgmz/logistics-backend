@@ -2,10 +2,12 @@ import { supabase } from '../../lib/supabase.js'
 import type { GeofenceOutcome, StopProofPosition } from '../../lib/stop-geofence.js'
 import type { PoolClient } from 'pg'
 import { pool } from '../../lib/database.js'
+import type { RejectionField } from '../../lib/rejection-fields.js'
 import {
   CreateBookingInput,
   ResubmitBookingInput,
   BookingRevision,
+  StoredStopsAndCargo,
   UpdateBookingInput,
   UpdateDestinationInput,
   BookingWithRelations,
@@ -68,6 +70,9 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
   cancelled_at,
   client_closed_at,
   resubmission_count,
+  rejection_fields,
+  resubmitted_from,
+  resubmitted_as,
   review_version,
   reference_number,
   estimated_delivery,
@@ -418,7 +423,26 @@ async function findById(bookingId: string): Promise<BookingWithRelations | null>
     .maybeSingle()
 
   if (error) throw error
-  return (data ?? null) as unknown as BookingWithRelations | null
+  const booking = (data ?? null) as unknown as BookingWithRelations | null
+  if (booking) await attachResubmissionRefs(booking)
+  return booking
+}
+
+/**
+ * The reference numbers of the bookings this one is linked to by a
+ * resubmission ("Resubmitted from BK-..." / "Resubmitted as BK-..."). One small
+ * read, only for a booking that has such a link.
+ */
+async function attachResubmissionRefs(booking: BookingWithRelations): Promise<void> {
+  const ids = [booking.resubmitted_from, booking.resubmitted_as].filter((v): v is string => !!v)
+  if (ids.length === 0) return
+  const { rows } = await pool.query<{ booking_id: string; reference_number: string | null }>(
+    `SELECT booking_id, reference_number FROM bookings WHERE booking_id = ANY($1::uuid[])`,
+    [ids],
+  )
+  const refOf = new Map(rows.map((r) => [r.booking_id, r.reference_number]))
+  if (booking.resubmitted_from) booking.resubmitted_from_reference = refOf.get(booking.resubmitted_from) ?? null
+  if (booking.resubmitted_as)   booking.resubmitted_as_reference   = refOf.get(booking.resubmitted_as) ?? null
 }
 
 async function findByClientId(clientId: string): Promise<BookingWithRelations[]> {
@@ -766,100 +790,125 @@ async function editPending(
 }
 
 /**
- * Put a rejected booking back in front of the General Manager, rewritten with
- * the client's corrections — as ONE transaction, for the same reason `create`
- * is one: a half-applied resubmission would leave a pending booking with its
- * old stops deleted and no new ones behind them.
+ * Resubmit a rejected booking as a NEW booking (user 2026-12-07): the rejected
+ * one stays cancelled for good and points at the new one (resubmitted_as); the
+ * new one points back (resubmitted_from), carries resubmission_count + 1 and
+ * goes to the General Manager like any new booking. Industry: a closed order is
+ * never reopened; a new one is made with reference to it (SAP "create with
+ * reference", Lalamove / Grab "Rebook").
  *
- * Every decision field the rejection left behind is cleared, so the booking
- * reads exactly like a fresh request. What it looked like before (with the
- * rejection) and what was resubmitted are kept side by side in
- * booking_revisions, both taken by booking_snapshot() inside this transaction.
- * Guarded on the booking still being a cancelled one the client has not
- * closed, so two submissions racing each other cannot both land. Returns null
- * when that guard refused.
+ * ONE transaction, so there is never a new booking without its stops, or a
+ * rejected booking marked resubmitted with nothing behind it. The rejected row
+ * is locked and checked first; the unique index on resubmitted_from refuses a
+ * second resubmission of the same booking even if the guard were passed twice.
+ * booking_revisions keeps the rejected booking's snapshot (with the rejection
+ * and the parts marked wrong) next to the new one's, on the NEW booking.
+ * Returns null when the guard refused.
  */
-async function resubmit(
-  bookingId: string,
-  input: ResubmitBookingInput,
+async function resubmitAsNew(
+  rejectedId: string,
+  input: CreateBookingInput,
   resubmittedBy?: string | null,
 ): Promise<BookingWithRelations | null> {
   const { destinations, cargo_items, ...bookingData } = input
-
   const client = await pool.connect()
+  let newId: string
 
   try {
     await client.query('BEGIN')
 
-    // Lock the row and check the guard first: the old values have to be
-    // captured before the UPDATE below overwrites them.
     const locked = await client.query<{ resubmission_count: number | null }>(
       `SELECT resubmission_count FROM bookings
-        WHERE booking_id = $1 AND status = 'cancelled' AND client_closed_at IS NULL
+        WHERE booking_id = $1 AND status = 'cancelled'
+          AND client_closed_at IS NULL AND resubmitted_as IS NULL
+          AND COALESCE(ops_status, 'pending') <> 'assigned'
           AND COALESCE(resubmission_count, 0) < 3   -- MAX_RESUBMISSIONS (lib/resubmission.ts)
         FOR UPDATE`,
-      [bookingId],
+      [rejectedId],
     )
     if (locked.rowCount === 0) {
       await client.query('ROLLBACK')
       return null
     }
-    const revisionNumber = Number(locked.rows[0].resubmission_count ?? 0) + 1
+    const count = Number(locked.rows[0].resubmission_count ?? 0) + 1
+
+    const columns = BOOKING_INSERT_COLUMNS.filter((col) => col !== 'idempotency_key')
+    const params  = columns.map((col) => (bookingData as Record<string, unknown>)[col] ?? null)
+    const inserted = await client.query<{ booking_id: string }>(
+      `INSERT INTO bookings (${columns.join(', ')}, resubmitted_from, resubmission_count)
+       VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')}, $${columns.length + 1}, $${columns.length + 2})
+       RETURNING booking_id`,
+      [...params, rejectedId, count],
+    )
+    newId = inserted.rows[0].booking_id
+
+    await restateStopsAndCargo(client, newId, destinations, cargo_items)
+
+    await client.query(
+      `UPDATE bookings SET resubmitted_as = $2, updated_at = now() WHERE booking_id = $1`,
+      [rejectedId, newId],
+    )
     await client.query(
       `INSERT INTO booking_revisions (booking_id, revision_number, before_snapshot, after_snapshot, resubmitted_by)
-       VALUES ($1, $2, booking_snapshot($1), '{}'::jsonb, $3)`,
-      [bookingId, revisionNumber, resubmittedBy ?? null],
-    )
-
-    const columns = BOOKING_INSERT_COLUMNS.filter(
-      (col) => col !== 'client_id' && col !== 'idempotency_key',
-    )
-    const params  = columns.map((col) => (bookingData as Record<string, unknown>)[col] ?? null)
-    const updated = await client.query(
-      `UPDATE bookings
-          SET ${columns.map((col, i) => `${col} = $${i + 2}`).join(', ')},
-              status                      = 'pending',
-              gm_status                   = 'pending',
-              ops_status                  = 'pending',
-              rejection_reason            = NULL,
-              approval_remarks            = NULL,
-              cancelled_by                = NULL,
-              cancelled_at                = NULL,
-              gm_reviewed_by              = NULL,
-              gm_reviewed_at              = NULL,
-              gm_reviewed_role            = NULL,
-              fleet_recheck_day_before_at = NULL,
-              fleet_recheck_day_of_at     = NULL,
-              resubmission_count          = resubmission_count + 1,
-              review_version              = review_version + 1,
-              updated_at                  = now()
-        WHERE booking_id = $1
-          AND status = 'cancelled'
-          AND client_closed_at IS NULL`,
-      [bookingId, ...params],
-    )
-    if (updated.rowCount === 0) {
-      await client.query('ROLLBACK')
-      return null
-    }
-
-    await restateStopsAndCargo(client, bookingId, destinations, cargo_items)
-
-    await client.query(
-      `UPDATE booking_revisions SET after_snapshot = booking_snapshot($1)
-        WHERE booking_id = $1 AND revision_number = $2`,
-      [bookingId, revisionNumber],
+       VALUES ($1, $2, booking_snapshot($3), booking_snapshot($1), $4)`,
+      [newId, count, rejectedId, resubmittedBy ?? null],
     )
 
     await client.query('COMMIT')
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
+    // Already resubmitted by a request that won the race (bookings_resubmitted_from_key).
+    if ((err as { code?: string }).code === '23505') return null
     throw err
   } finally {
     client.release()
   }
 
-  return findById(bookingId)
+  return findById(newId)
+}
+
+/**
+ * A booking's own drop-offs and cargo lines, ready to be written to another
+ * booking: a resubmission copies the parts the rejection did not mark wrong.
+ * Cargo lines carry the sequence_order of their drop-off.
+ */
+async function findStopsAndCargo(bookingId: string): Promise<StoredStopsAndCargo> {
+  const stops = await pool.query<{
+    address: string; sequence_order: number; notes: string | null
+    latitude: string | number | null; longitude: string | number | null
+  }>(
+    `SELECT address, sequence_order, notes, latitude, longitude
+       FROM booking_destinations WHERE booking_id = $1 ORDER BY sequence_order`,
+    [bookingId],
+  )
+  const cargo = await pool.query<Record<string, unknown> & { dropoff_sequence_order: number | null }>(
+    `SELECT ${CARGO_INSERT_COLUMNS.filter((c) => c !== 'booking_id' && c !== 'destination_id').map((c) => `c.${c}`).join(', ')},
+            d.sequence_order AS dropoff_sequence_order
+       FROM booking_cargo_items c
+       LEFT JOIN booking_destinations d ON d.destination_id = c.destination_id
+      WHERE c.booking_id = $1
+      ORDER BY c.created_at, c.item_id`,
+    [bookingId],
+  )
+  const num = (v: unknown) => (v == null ? undefined : Number(v))
+  return {
+    destinations: stops.rows.map((d) => ({
+      address:        d.address,
+      sequence_order: Number(d.sequence_order),
+      notes:          d.notes ?? undefined,
+      latitude:       num(d.latitude),
+      longitude:      num(d.longitude),
+    })),
+    cargo_items: cargo.rows.map(({ dropoff_sequence_order, ...c }) => {
+      const out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(c)) {
+        if (v == null) continue
+        out[k] = ['quantity', 'weight_kg', 'volume_cbm', 'length_cm', 'width_cm', 'height_cm'].includes(k) ? Number(v) : v
+      }
+      if (dropoff_sequence_order != null) out.dropoff_sequence_order = Number(dropoff_sequence_order)
+      return out as StoredStopsAndCargo['cargo_items'][number]
+    }),
+  }
 }
 
 /**
@@ -867,14 +916,34 @@ async function resubmit(
  * client's corrections and the one they resubmitted (see resubmit above).
  */
 async function findRevisions(bookingId: string): Promise<BookingRevision[]> {
-  const { data, error } = await supabase
-    .from('booking_revisions')
-    .select('revision_number, before_snapshot, after_snapshot, created_at')
-    .eq('booking_id', bookingId)
-    .order('revision_number', { ascending: true })
-
-  if (error) throw error
-  return (data ?? []) as BookingRevision[]
+  // A resubmission is a new booking, so the history of one booking is spread
+  // over the chain it came from: walk resubmitted_from back to the first one.
+  // (Rows from before 2026-12-07 sit on the same booking, which is in the chain.)
+  const { rows } = await pool.query<Omit<BookingRevision, 'created_at'> & { booking_id: string; created_at: Date | string }>(
+    `WITH RECURSIVE chain AS (
+       SELECT booking_id, resubmitted_from, 0 AS depth FROM bookings WHERE booking_id = $1
+       UNION ALL
+       SELECT b.booking_id, b.resubmitted_from, c.depth + 1
+         FROM bookings b JOIN chain c ON b.booking_id = c.resubmitted_from
+        WHERE c.depth < 10
+     )
+     SELECT r.booking_id, r.revision_number, r.before_snapshot, r.after_snapshot, r.created_at,
+            prev.reference_number AS before_reference, cur.reference_number AS after_reference
+       FROM booking_revisions r
+       JOIN chain ON chain.booking_id = r.booking_id
+       JOIN bookings cur ON cur.booking_id = r.booking_id
+       LEFT JOIN bookings prev ON prev.booking_id = cur.resubmitted_from
+      ORDER BY r.revision_number, r.created_at`,
+    [bookingId],
+  )
+  return rows.map((r) => ({
+    revision_number:  r.revision_number,
+    before_snapshot:  r.before_snapshot,
+    after_snapshot:   r.after_snapshot,
+    before_reference: r.before_reference,
+    after_reference:  r.after_reference,
+    created_at:       r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  }))
 }
 
 /**
@@ -889,6 +958,7 @@ async function closeByClient(bookingId: string): Promise<BookingWithRelations | 
     .eq('booking_id', bookingId)
     .eq('status', 'cancelled')
     .is('client_closed_at', null)
+    .is('resubmitted_as', null)
     .select('booking_id')
 
   if (error) throw error
@@ -961,9 +1031,9 @@ async function cancelBooking(
 /** An approver's decision on a booking that still waits for one. */
 export type PendingDecision =
   | { by: 'gm';    outcome: 'approved'; remarks: string }
-  | { by: 'gm';    outcome: 'rejected'; reason: string }
+  | { by: 'gm';    outcome: 'rejected'; reason: string; fields: RejectionField[] }
   | { by: 'admin'; outcome: 'approved'; remarks: string }
-  | { by: 'admin'; outcome: 'rejected'; reason: string | null; userId: string | null }
+  | { by: 'admin'; outcome: 'rejected'; reason: string | null; userId: string | null; fields: RejectionField[] }
 
 /**
  * Why a decision was not applied: `stale` = the booking changed after the
@@ -990,22 +1060,23 @@ async function decidePending(
   let set: string
   let params: unknown[]
   if (decision.by === 'gm' && decision.outcome === 'approved') {
-    set = `gm_status = 'approved', approval_remarks = $3, rejection_reason = NULL, status = 'approved'`
+    set = `gm_status = 'approved', approval_remarks = $3, rejection_reason = NULL, rejection_fields = NULL, status = 'approved'`
     params = [decision.remarks]
   } else if (decision.by === 'gm' && decision.outcome === 'rejected') {
-    set = `gm_status = 'rejected', rejection_reason = $3, approval_remarks = NULL, status = 'cancelled'`
-    params = [decision.reason]
+    set = `gm_status = 'rejected', rejection_reason = $3, rejection_fields = $4::text[], approval_remarks = NULL, status = 'cancelled'`
+    params = [decision.reason, decision.fields]
   } else if (decision.outcome === 'approved') {
     // The Company Administrator on their own authority: the GM stage is closed
     // with it so the record reads consistently (see updateBookingStatusService).
-    set = `status = 'approved', approval_remarks = $3,
+    set = `status = 'approved', approval_remarks = $3, rejection_fields = NULL,
            gm_status = CASE WHEN gm_status = 'pending' THEN 'approved' ELSE gm_status END`
     params = [decision.remarks]
   } else {
     // A Company Administrator rejection is stamped on cancelled_by, never on
     // gm_status: the General Manager may never have seen it.
-    set = `status = 'cancelled', rejection_reason = $3, cancelled_by = $4, cancelled_at = now()`
-    params = [decision.reason, decision.userId]
+    set = `status = 'cancelled', rejection_reason = $3, cancelled_by = $4, cancelled_at = now(),
+           rejection_fields = $5::text[]`
+    params = [decision.reason, decision.userId, decision.fields]
   }
   const gmGuard = decision.by === 'gm' ? `AND gm_status = 'pending'` : ''
 
@@ -1639,7 +1710,8 @@ export const BookingModel = {
   update,
   updateStatus,
   cancelBooking,
-  resubmit,
+  resubmitAsNew,
+  findStopsAndCargo,
   editPending,
   findRevisions,
   closeByClient,

@@ -95,13 +95,17 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
     id: 'rejected',
     question: 'My booking was rejected. What now?',
     answer:
-      'The notification and the booking in Transaction History show the reason it was turned down. Open it and ' +
-      'choose Edit & Resubmit: fix what the reason mentions (often the date, cargo details or an address) and ' +
-      'resubmit; it goes back for approval with the same booking number. A booking can be resubmitted at most 3 ' +
-      'times; if it is rejected again after the third resubmission, that rejection is final (no Edit & ' +
-      'Resubmit or Cancel Booking), so make a new booking if you still need the delivery. Or choose Cancel ' +
-      'Booking. If the reason ' +
-      'is unclear, tap "Talk to our team" in the help assistant and we will explain.',
+      'The notification and the booking in Transaction History show the reason it was turned down and which ' +
+      'details need correcting (for example Pickup date, Drop-off locations, Cargo or Documents). The rejected ' +
+      'booking stays cancelled. Open it and choose Edit & Resubmit: the form opens filled in with the booking, ' +
+      'and only the details marked "Correct this" can be changed; everything else is locked and copied as it ' +
+      'is. If the original pickup date and time can no longer be booked, you can change those too. Resubmitting ' +
+      'sends it for approval as a new booking with a new booking number. To add or remove a drop-off, both ' +
+      'Drop-off locations and Cargo must have been marked. A booking can be resubmitted at most 3 times; if it ' +
+      'is rejected again after the third resubmission, that rejection is final (no Edit & Resubmit or Cancel ' +
+      'Booking), so make a new booking if you still need the delivery. Or choose Cancel Booking. If the reason ' +
+      'is unclear, or you think a locked detail is also wrong, tap "Talk to our team" in the help assistant ' +
+      'and we will explain.',
   },
   {
     id: 'change-cancel',
@@ -278,7 +282,9 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'Mamatid, City of Cabuyao, Laguna. Clients can also tap "Talk to our team" in the help assistant and get our ' +
     'reply in the same conversation (and by email if they are away).'),
   P('biz-area', 'Where do you deliver?',
-    'Pickups and drop-offs must be in the Philippines; the booking map only accepts places in the Philippines.'),
+    'Pickups and drop-offs must be in the Philippines; the booking map only accepts places in the Philippines. ' +
+    'The pin must also be on land: a spot on the sea, a bay, a lake or a river is refused ("This spot is in the ' +
+    'water"), because no truck can stop there. Drag the pin onto the shore, the road or the building next to it.'),
   P('biz-fmcg-only', 'What kind of booking can I make?',
     'The service type is FMCG (fast-moving consumer goods), from one pickup point to one to three drop-off points ' +
     'per booking. The signed delivery receipt and the photo proof are the record of each delivery.'),
@@ -327,7 +333,8 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
   P('ops-approval-who', 'Who approves my booking?',
     'Every booking is checked by a person: our General Manager (or the Company Administrator) reviews the pickup, ' +
     'drop-offs, cargo, documents and schedule, then approves or rejects it. Bookings are never approved ' +
-    'automatically. A rejection always says why.'),
+    'automatically. A rejection always says why and names the details that need correcting; a corrected ' +
+    'booking is sent as a new booking with a new booking number, and the rejected one stays cancelled.'),
 
   // ── Vehicles and drivers ──────────────────────────────────────────────────
   P('ops-vehicle-choice', 'How is the truck chosen for my booking?',

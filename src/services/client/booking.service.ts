@@ -11,6 +11,7 @@ import {
   BookingDestination,
   BookingCargoItem,
   GmReviewInput,
+  StoredStopsAndCargo,
 } from '../../types/client/booking.types.js'
 import { findClientVisibleForBooking } from '../../models/admin/documents.model.js'
 import type { ClientBookingDocument } from '../../types/documents.types.js'
@@ -24,6 +25,7 @@ import { requestDriverCallCheck } from '../notification/driver-call.scheduler.js
 import { bookingRef, bookingRefById } from '../../lib/booking-ref.js'
 import { isBeforeScheduledDay, phDay, phDayPlusMonth, phTimeHHMM, SAME_DAY_LATEST_CALL_TIME, sameDayBookingOpen } from '../../lib/ph-date.js'
 import { MAX_RESUBMISSIONS } from '../../lib/resubmission.js'
+import { normalizeRejectionFields, rejectionFieldList, REJECTION_FIELDS, type RejectionField } from '../../lib/rejection-fields.js'
 import { notifyStage, hasGmApprovers, emailDeliveryConfirm } from '../notification/notification.service.js'
 import { assertBookingVehicleInService, crewOnBooking, releaseCrew } from '../admin/fleet-availability.service.js'
 import {
@@ -525,6 +527,8 @@ export async function updateBookingStatusService(
   // The booking's review_version as the caller's screen showed it. Required to
   // approve or reject a pending booking.
   expectedVersion?: number | null,
+  // What the client has to correct, when this rejects a pending booking.
+  rejectionFields?: string[] | null,
 ): Promise<BookingWithRelations> {
   const existing = await BookingModel.findById(bookingId)
   if (!existing) throw new Error(`Booking with ID ${bookingId} not found`)
@@ -568,6 +572,11 @@ export async function updateBookingStatusService(
   if (approving && !approvalRemarks?.trim()) {
     throw new Error("Cannot change status to 'approved' without remarks. Add remarks to approve the booking.")
   }
+  // Rejecting names what is wrong, so the client corrects only that.
+  const fields = normalizeRejectionFields(rejectionFields)
+  if (decidingPending && !approving && fields.length === 0) {
+    throw badRequest('Mark at least one detail the client has to correct')
+  }
 
   let booking: BookingWithRelations | null
   if (decidingPending) {
@@ -579,7 +588,7 @@ export async function updateBookingStatusService(
       requireExpectedVersion(expectedVersion, bookingId, userId),
       approving
         ? { by: 'admin', outcome: 'approved', remarks: approvalRemarks!.trim() }
-        : { by: 'admin', outcome: 'rejected', reason: rejectionReason ?? null, userId: userId ?? null },
+        : { by: 'admin', outcome: 'rejected', reason: rejectionReason ?? null, userId: userId ?? null, fields },
     )
     refuseUnlessApplied(result, bookingId, userId)
     booking = await BookingModel.findById(bookingId)
@@ -604,6 +613,7 @@ export async function updateBookingStatusService(
     action:      `booking_${status}`,
     description: status === 'cancelled' && rejectionReason
       ? `Booking ${bookingRef(booking)} rejected by the Administrator: ${rejectionReason}`
+        + (fields.length ? `. To correct: ${rejectionFieldList(fields)}` : '')
       : `Booking ${bookingRef(booking)} marked as ${status}`,
 
   })
@@ -639,7 +649,7 @@ export async function updateBookingStatusService(
     // that hadn't already been rejected upstream, so the client isn't told twice
     // about the same decision.
     if (existing.status !== 'cancelled' && existing.gm_status !== 'rejected') {
-      void notifyStage('rejected_admin', booking, { reason: rejectionReason })
+      void notifyStage('rejected_admin', booking, { reason: rejectionReason, fields })
     }
   }
 
@@ -680,6 +690,10 @@ export async function gmReviewService(
   if (input.gm_status === 'rejected' && !input.rejection_reason?.trim()) {
     throw new Error('Remarks explaining the rejection are required')
   }
+  const fields: RejectionField[] = normalizeRejectionFields(input.rejection_fields)
+  if (input.gm_status === 'rejected' && fields.length === 0) {
+    throw badRequest('Mark at least one detail the client has to correct')
+  }
   if (input.gm_status === 'approved' && !input.approval_remarks?.trim()) {
     throw new Error('Remarks are required to approve a booking')
   }
@@ -692,7 +706,7 @@ export async function gmReviewService(
     requireExpectedVersion(input.expected_version, bookingId, userId),
     input.gm_status === 'approved'
       ? { by: 'gm', outcome: 'approved', remarks: input.approval_remarks!.trim() }
-      : { by: 'gm', outcome: 'rejected', reason: input.rejection_reason!.trim() },
+      : { by: 'gm', outcome: 'rejected', reason: input.rejection_reason!.trim(), fields },
   )
   refuseUnlessApplied(result, bookingId, userId)
   const booking = await BookingModel.findById(bookingId)
@@ -704,12 +718,14 @@ export async function gmReviewService(
     log_type:    'booking',
     action:      `gm_${input.gm_status}`,
     description: `Booking ${bookingRef(booking)} ${input.gm_status} by General Manager`
-      + (input.gm_status === 'approved' ? `. Remarks: ${input.approval_remarks!.trim()}` : ''),
+      + (input.gm_status === 'approved'
+        ? `. Remarks: ${input.approval_remarks!.trim()}`
+        : `. To correct: ${rejectionFieldList(fields)}`),
 
   })
 
   if (input.gm_status === 'rejected') {
-    void notifyStage('rejected_gm', booking, { reason: input.rejection_reason })
+    void notifyStage('rejected_gm', booking, { reason: input.rejection_reason, fields })
     return booking
   }
 
@@ -772,23 +788,118 @@ function logDecisionRefused(
 /**
  * Whether a booking is an 8338 rejection still waiting on the client: turned
  * down by the General Manager or cancelled by the Company Administrator, never
- * crewed, and not yet closed by the client. Only these can be resubmitted or
- * closed — a booking that had a driver and vehicle on it was cancelled for
- * operational reasons, and resubmitting it would leave the old delivery record
- * behind.
+ * crewed, not yet closed by the client and not yet resubmitted. Only these can
+ * be resubmitted or closed: a booking that had a driver and vehicle on it was
+ * cancelled for operational reasons.
  */
 function isAwaitingClientAfterRejection(booking: BookingWithRelations): boolean {
   return booking.status === 'cancelled'
     && !booking.client_closed_at
+    && !booking.resubmitted_as
     && booking.ops_status !== 'assigned'
     && (booking.gm_status === 'rejected' || !!booking.cancelled_by)
 }
 
 /**
- * The client corrected a rejected booking and sends it back for review. It is
- * rewritten in place (same id, same reference) and goes through the approval
- * chain exactly as a new booking would — every rule `createBookingService`
- * applies to a new booking applies here too.
+ * Whether the rejected booking's own date and time could still be booked
+ * today. When they can't (the day passed, or same-day booking closed), date
+ * and time are open in the resubmission even if they were not marked wrong
+ * (user 2026-12-07): otherwise the client could neither keep nor change them.
+ * Web mirror: lib/booking-rejection-fields.ts scheduleStillBookable.
+ */
+function scheduleStillBookable(booking: BookingWithRelations): boolean {
+  try {
+    validateScheduleDate(String(booking.schedule_date ?? '').slice(0, 10), String(booking.call_time ?? '').slice(0, 5))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The parts of a resubmission the client may change: those the rejection
+ * marked wrong (all, for a rejection from before 2026-12-07 or an operational
+ * cancel), plus date and time when the old ones can no longer be booked.
+ */
+export function editableAfterRejection(booking: BookingWithRelations): Set<RejectionField> {
+  const marked = booking.rejection_fields
+  const open = new Set<RejectionField>(marked == null ? REJECTION_FIELDS : normalizeRejectionFields(marked))
+  if ((!open.has('pickup_date') || !open.has('pickup_time')) && !scheduleStillBookable(booking)) {
+    open.add('pickup_date')
+    open.add('pickup_time')
+  }
+  return open
+}
+
+/**
+ * The resubmission as it will be stored: what the client sent for the parts
+ * they may change, the rejected booking's own values for every other part. The
+ * form locks those parts already; this is what makes the lock hold for an old
+ * page or a hand-made request.
+ */
+function applyRejectionLocks(
+  rejected: BookingWithRelations,
+  stored: StoredStopsAndCargo,
+  input: ResubmitBookingInput,
+  open: Set<RejectionField>,
+): ResubmitBookingInput {
+  const out: ResubmitBookingInput = { ...input }
+  const num = (v: unknown) => (v == null ? undefined : Number(v))
+
+  if (!open.has('pickup_date')) out.schedule_date = String(rejected.schedule_date ?? '').slice(0, 10)
+  if (!open.has('pickup_time')) out.call_time     = String(rejected.call_time ?? '').slice(0, 5)
+  if (!open.has('pickup_location')) {
+    out.origin           = rejected.origin ?? ''
+    out.origin_latitude  = num(rejected.origin_latitude)
+    out.origin_longitude = num(rejected.origin_longitude)
+  }
+  if (!open.has('documents')) {
+    out.transaction_documents = ((rejected.transaction_documents as string[] | null | undefined) ?? []).filter(Boolean)
+  }
+
+  // Cargo lines name their drop-off by sequence_order. Whichever side is kept,
+  // the n-th drop-off of the client's list is the n-th of the stored one.
+  const inputOrders  = [...input.destinations].map((d) => d.sequence_order).sort((x, y) => x - y)
+  const storedOrders = stored.destinations.map((d) => d.sequence_order).sort((x, y) => x - y)
+
+  if (!open.has('cargo')) {
+    if (open.has('dropoffs') && input.destinations.length !== stored.destinations.length) {
+      throw badRequest('Only the drop-off addresses can change in this resubmission: the cargo was not marked for correction, so drop-offs cannot be added or removed.')
+    }
+    out.cargo_items = stored.cargo_items.map((c) => {
+      if (c.dropoff_sequence_order == null || open.has('dropoffs') === false) return { ...c }
+      const rank = storedOrders.indexOf(c.dropoff_sequence_order)
+      return { ...c, dropoff_sequence_order: rank >= 0 ? inputOrders[rank] : undefined }
+    })
+    out.required_volume_cbm    = num(rejected.required_volume_cbm)
+    out.required_weight_kg     = num(rejected.required_weight_kg)
+    out.required_length_cm     = num(rejected.required_length_cm)
+    out.required_net_weight_kg = num(rejected.required_net_weight_kg)
+    out.stackable_required     = rejected.stackable_required ?? undefined
+    out.non_stackable_cargo    = rejected.non_stackable_cargo ?? undefined
+  }
+
+  if (!open.has('dropoffs')) {
+    out.destinations = stored.destinations.map((d) => ({ ...d }))
+    if (open.has('cargo')) {
+      // The client's cargo points at the client's list; move it onto the stored one.
+      out.cargo_items = (input.cargo_items ?? []).map((c) => {
+        const order = (c as { dropoff_sequence_order?: number }).dropoff_sequence_order
+        if (order == null) return c
+        const rank = inputOrders.indexOf(order)
+        return { ...c, dropoff_sequence_order: rank >= 0 ? storedOrders[rank] : undefined }
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * The client corrected a rejected booking and sends it back for review. It
+ * becomes a NEW booking with a new reference number (user 2026-12-07); the
+ * rejected one stays cancelled and points at it. Only the parts the rejection
+ * marked wrong are taken from the request (applyRejectionLocks), and every
+ * rule `createBookingService` applies to a new booking applies here too.
  */
 export async function resubmitBookingService(
   bookingId: string,
@@ -800,11 +911,14 @@ export async function resubmitBookingService(
   if (!existing) throw notFound('Booking not found')
   assertBookingOwnership(existing, viewer)
 
+  if (existing.resubmitted_as) {
+    throw conflict(`This booking was already resubmitted as ${existing.resubmitted_as_reference ?? 'a new booking'}.`)
+  }
   if (!isAwaitingClientAfterRejection(existing)) {
     throw conflict('Only a rejected booking can be resubmitted')
   }
-  // Three corrections per booking; after the third rejection the client can
-  // only cancel it (and make a new booking if still needed).
+  // Three corrections per chain of bookings; after the third rejection the
+  // client can only make a new booking if still needed.
   if ((existing.resubmission_count ?? 0) >= MAX_RESUBMISSIONS) {
     throw conflict(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so the rejection is final. Make a new booking if you still need the delivery.`)
   }
@@ -812,26 +926,31 @@ export async function resubmitBookingService(
   if (!input.destinations || input.destinations.length === 0) {
     throw badRequest('At least one destination is required')
   }
-  if (input.destinations.length > MAX_DESTINATIONS_PER_BOOKING) {
+  const stored = await BookingModel.findStopsAndCargo(bookingId)
+  const merged = applyRejectionLocks(existing, stored, input, editableAfterRejection(existing))
+
+  if (merged.destinations.length > MAX_DESTINATIONS_PER_BOOKING) {
     throw badRequest(`A booking can have at most ${MAX_DESTINATIONS_PER_BOOKING} drop-offs`)
   }
-
-  validateScheduleDate(input.schedule_date, input.call_time)
-
-  const orders = input.destinations.map((d) => d.sequence_order)
+  validateScheduleDate(merged.schedule_date, merged.call_time)
+  const orders = merged.destinations.map((d) => d.sequence_order)
   if (new Set(orders).size !== orders.length) {
     throw badRequest('sequence_order must be unique per destination')
   }
+  if (!merged.transaction_documents?.length) {
+    throw badRequest('At least one transaction document is required')
+  }
 
-  const booking = await BookingModel.resubmit(bookingId, input, userId)
-  if (!booking) throw conflict('Only a rejected booking can be resubmitted')
+  const booking = await BookingModel.resubmitAsNew(bookingId, { ...merged, client_id: existing.client_id }, userId)
+  if (!booking) throw conflict('This booking was already resubmitted or closed. Reload it to see where it stands.')
 
   logEvent({
     user_id:     userId,
     log_type:    'booking',
     action:      'booking_resubmitted',
-    description: `Booking ${bookingRef(booking)} corrected and resubmitted by the client` +
-                 (existing.rejection_reason ? ` (previously rejected: ${existing.rejection_reason})` : ''),
+    description: `Booking ${bookingRef(booking)} submitted by the client in place of rejected booking ${bookingRef(existing)}` +
+                 (existing.rejection_reason ? ` (rejected: ${existing.rejection_reason})` : '') +
+                 (existing.rejection_fields?.length ? `. Corrected: ${rejectionFieldList(existing.rejection_fields)}` : ''),
   })
 
   void routeNewBookingToGm(booking, userId)

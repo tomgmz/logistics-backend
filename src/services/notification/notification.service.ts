@@ -13,6 +13,7 @@ import { bookingRef, bookingUrlKey } from '../../lib/booking-ref.js'
 import { formatManilaTimestamp, sendDeliveryConfirmEmail } from '../../lib/mailer.js'
 import { logSystemError } from '../../lib/log-system.js'
 import { MAX_RESUBMISSIONS } from '../../lib/resubmission.js'
+import { rejectionFieldList } from '../../lib/rejection-fields.js'
 
 // --- read-side pass-throughs ------------------------------------------------
 
@@ -211,7 +212,14 @@ function bookingLabel(booking: BookingWithRelations): string {
 }
 
 // What the client can do about a rejection, appended to both rejection messages.
-const NEXT_STEP_AFTER_REJECTION = 'You can edit the booking and resubmit it for another review, or cancel it.'
+// Resubmitting makes a new booking with a new number (user 2026-12-07).
+const NEXT_STEP_AFTER_REJECTION = 'You can correct it and resubmit it as a new booking for another review, or cancel it.'
+
+/** "Please correct: Pickup date and Documents. " or nothing. */
+const toCorrect = (fields: readonly string[] | null | undefined) => {
+  const list = rejectionFieldList(fields)
+  return list ? `Please correct: ${list}. ` : ''
+}
 // After the third resubmission (MAX_RESUBMISSIONS) the rejection is final:
 // nothing to resubmit or cancel (user 2026-11-30).
 const nextStepAfterRejection = (booking: { resubmission_count?: number | null }) =>
@@ -246,15 +254,15 @@ function copyFor(
     case 'gm_pending':
       // A rejected booking the client corrected comes back through this stage too.
       return (booking.resubmission_count ?? 0) > 0
-        ? { title: 'Resubmitted booking awaiting your approval', body: `Booking ${label} was corrected and resubmitted by the client after being rejected, and needs your approval.` }
+        ? { title: 'Resubmitted booking awaiting your approval', body: `Booking ${label} was resubmitted by the client${booking.resubmitted_from_reference ? ` in place of rejected booking ${booking.resubmitted_from_reference}` : ' after a rejection'}, and needs your approval.` }
         : { title: 'New booking awaiting your approval', body: `Booking ${label} was submitted by the client and needs your approval.` }
     case 'pending_changed':
       return { title: 'Booking changed by the client', body: `The client changed booking ${label} while it waits for your approval. Check the new details before you decide.` }
     case 'rejected_gm':
-      return { title: 'Booking rejected', body: `Your booking ${label} was rejected by the General Manager${reason ? `: ${reason}` : '.'} ${nextStepAfterRejection(booking)}` }
+      return { title: 'Booking rejected', body: `Your booking ${label} was rejected by the General Manager${reason ? `: ${reason}` : '.'} ${toCorrect(extra?.fields)}${nextStepAfterRejection(booking)}` }
     // Turned down by the administrator directly, without going to the GM.
     case 'rejected_admin':
-      return { title: 'Booking rejected', body: `Your booking ${label} was not approved${reason ? `: ${reason}` : '.'} ${nextStepAfterRejection(booking)}` }
+      return { title: 'Booking rejected', body: `Your booking ${label} was not approved${reason ? `: ${reason}` : '.'} ${toCorrect(extra?.fields)}${nextStepAfterRejection(booking)}` }
     // `reason` carries the approver's remarks, required on every approval.
     case 'approved_gm':
       return {
@@ -628,6 +636,8 @@ async function resolveRecipients(stage: NotificationStage, booking: BookingWithR
 export interface NotifyExtra {
   // Rejection remarks, surfaced to the client in the notification body.
   reason?:       string | null
+  // The parts a rejection marked wrong (lib/rejection-fields.ts), named in the body.
+  fields?:       readonly string[] | null
   // Plate/model of the vehicle a fleet notification is about.
   vehicleLabel?: string | null
   // The vehicle's plate and the driver who drove it, shown as their own fields

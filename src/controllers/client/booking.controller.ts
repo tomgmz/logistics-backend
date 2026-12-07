@@ -217,7 +217,7 @@ export const updateBookingStatus = async (req: Request, res: Response) => {
     const { userId } = getRequestMeta(req)
     const booking = await updateBookingStatusService(
       param(req.params.id), req.body.status, viewerFrom(req), userId, req.body.rejection_reason, req.body.approval_remarks,
-      req.body.expected_version,
+      req.body.expected_version, req.body.rejection_fields,
     )
     res.status(200).json({ status: 'success', data: booking })
   } catch (error: any) {

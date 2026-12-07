@@ -153,6 +153,15 @@ export interface Booking {
   client_closed_at?:      Date | null
   /** How many times the client corrected and resubmitted a rejected booking. */
   resubmission_count?:    number | null
+  /** Parts the approver marked wrong at rejection (lib/rejection-fields.ts); null = all may change. */
+  rejection_fields?:      string[] | null
+  /** The rejected booking this one was resubmitted from (a resubmission is a new booking). */
+  resubmitted_from?:      string | null
+  /** The new booking this rejected one was resubmitted as. */
+  resubmitted_as?:        string | null
+  /** Reference numbers of the two above, filled in by findById. */
+  resubmitted_from_reference?: string | null
+  resubmitted_as_reference?:   string | null
   /** Goes up when the client changes the booking or it is decided (BookingModel.decide). */
   review_version?:        number | null
   reference_number?:      string | null
@@ -255,10 +264,18 @@ export type CreateBookingRequest =
 
 /**
  * A rejected booking, corrected and sent back for review. The whole booking is
- * restated — route, schedule, cargo and documents — exactly as a new one would
- * be, but it keeps its id and reference number.
+ * restated (route, schedule, cargo and documents) exactly as a new one would
+ * be, and it becomes a NEW booking with its own number (user 2026-12-07). The
+ * parts the rejection did not mark wrong are replaced by the server with the
+ * rejected booking's own values (rejection_fields).
  */
 export type ResubmitBookingInput = Omit<CreateBookingInput, 'client_id' | 'idempotency_key'>
+
+/** A booking's stored drop-offs and cargo, in the shape a new booking is created with. */
+export interface StoredStopsAndCargo {
+  destinations: CreateDestinationInput[]
+  cargo_items:  (CreateCargoItemInput & { dropoff_sequence_order?: number })[]
+}
 
 export interface UpdateBookingInput {
   origin?:                 string
@@ -277,6 +294,8 @@ export interface UpdateBookingInput {
 export interface GmReviewInput {
   gm_status:         Exclude<GmStatus, 'pending'>
   rejection_reason?: string
+  /** What the client has to correct (lib/rejection-fields.ts); required to reject. */
+  rejection_fields?: string[]
   approval_remarks?: string
   /** The booking's review_version as the General Manager's screen showed it. */
   expected_version?: number
@@ -294,6 +313,9 @@ export interface OpsAssignInput {
  */
 export interface BookingRevision {
   revision_number: number
+  /** The booking that was rejected (before) and the one resubmitted from it (after). */
+  before_reference?: string | null
+  after_reference?:  string | null
   before_snapshot: Record<string, unknown>
   after_snapshot:  Record<string, unknown>
   created_at:      string

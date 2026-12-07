@@ -1,5 +1,10 @@
 import { z } from 'zod'
 import { MAX_DESTINATIONS_PER_BOOKING } from '../../lib/booking-limits.js'
+import { REJECTION_FIELDS } from '../../lib/rejection-fields.js'
+
+// The parts of the booking a rejection marks as wrong: only these may change
+// when the client resubmits (lib/rejection-fields.ts).
+const rejectionFieldsSchema = z.array(z.enum(REJECTION_FIELDS)).min(1).max(REJECTION_FIELDS.length)
 
 export const createCargoItemSchema = z.object({
   commodity_id:   z.string().uuid().optional(),
@@ -230,6 +235,8 @@ export const updateBookingStatusSchema = z.object({
   // The administrator's remarks when rejecting a booking outright. Optional —
   // this endpoint also drives ordinary lifecycle moves that carry no remarks.
   rejection_reason: z.string().min(1).max(500).optional(),
+  // What is wrong, when this rejects a pending booking (required by the service then).
+  rejection_fields: rejectionFieldsSchema.optional(),
   // The administrator's remarks when approving. Required by the service only
   // when this call actually approves a pending booking.
   approval_remarks: z.string().trim().min(1).max(500).optional(),
@@ -250,6 +257,7 @@ export const reportDeliveryIssueSchema = z.object({
 export const gmReviewSchema = z.object({
   gm_status:        z.enum(['approved', 'rejected']),
   rejection_reason: z.string().min(1).optional(),
+  rejection_fields: rejectionFieldsSchema.optional(),
   approval_remarks: z.string().trim().min(1).max(500).optional(),
   // The booking's review_version as the General Manager's screen showed it
   // (required by the service; a screen without it is told to reload).
@@ -257,6 +265,9 @@ export const gmReviewSchema = z.object({
 }).refine(
   (data) => data.gm_status !== 'rejected' || !!data.rejection_reason?.trim(),
   { message: 'Remarks explaining the rejection are required', path: ['rejection_reason'] }
+).refine(
+  (data) => data.gm_status !== 'rejected' || (data.rejection_fields?.length ?? 0) > 0,
+  { message: 'Mark at least one detail the client has to correct', path: ['rejection_fields'] }
 ).refine(
   (data) => data.gm_status !== 'approved' || !!data.approval_remarks?.trim(),
   { message: 'Remarks are required to approve a booking', path: ['approval_remarks'] }
