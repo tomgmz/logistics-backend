@@ -129,6 +129,12 @@ const SCHEDULERS = [
     description:      'Deletes truck position history past its retention period.',
     interval_minutes: 24 * 60,
   },
+  {
+    source:           'log-retention.scheduler',
+    label:            'Log retention',
+    description:      'Deletes audit and system logs older than 12 months (3 to 12 months old they are in Archive), and routine system entries and sign-in history older than 3 months.',
+    interval_minutes: 6 * 60,
+  },
 ] as const
 
 /**

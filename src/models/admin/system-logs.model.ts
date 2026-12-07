@@ -3,6 +3,7 @@ import { GetSystemLogsQuery } from '../../types/system-logs.types.js'
 import { readInPages } from '../../lib/read-in-pages.js'
 import { searchOrFilters } from '../../lib/paginate.js'
 import { readableLogs } from '../../lib/log-text.js'
+import { logWindow } from '../../lib/log-retention.js'
 
 /**
  * Reads the system_logs table.
@@ -27,7 +28,7 @@ const MAX_LIMIT     = 200
 // The list and the export share this, so "export what I'm looking at" really
 // does export the same filtered, same-ordered rows.
 function filteredQuery(
-  { issue_id, event_type, log_level, resolved, search, from, to, sort = 'desc' }: GetSystemLogsQuery,
+  { issue_id, event_type, log_level, resolved, search, from, to, sort = 'desc', archived = false }: GetSystemLogsQuery,
   options?: { count: 'exact' },
 ) {
   let q = supabase
@@ -37,6 +38,8 @@ function filteredQuery(
       options,
     )
 
+  // Newer than 3 months on the Logs screens, 3–12 months in the Archive.
+  q = logWindow(q, archived)
   if (issue_id)            q = q.eq('issue_id', issue_id)
   if (event_type)          q = q.eq('event_type', event_type)
   if (log_level)           q = q.eq('log_level', log_level)
@@ -109,7 +112,8 @@ async function openIssues() {
 
 export async function getStats() {
   const count = async (filter?: (q: any) => any) => {
-    let q = supabase.from('system_logs').select('log_id', { count: 'exact', head: true })
+    // The Logs screens' window only; archived rows are not counted.
+    let q = logWindow(supabase.from('system_logs').select('log_id', { count: 'exact', head: true }), false)
     if (filter) q = filter(q)
     const { count: n, error } = await q
     if (error) throw error

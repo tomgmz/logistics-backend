@@ -114,11 +114,11 @@ export async function exportLogs(query: GetSystemLogsQuery) {
 
   // Audit, not system: a person took records out of the system in bulk, and
   // these carry stack traces and provider internals.
-  const { event_type, log_level, resolved, search, sort } = query
+  const { event_type, log_level, resolved, search, sort, archived } = query
   logEvent({
     log_type:    'data_export',
     action:      'system_logs_exported',
-    description: `Exported ${exported} system log row(s)${truncated ? ` (capped at ${SYSTEM_EXPORT_ROW_CAP})` : ''}; filters: ${JSON.stringify({ event_type, log_level, resolved, search, sort })}`,
+    description: `Exported ${exported} system log row(s)${truncated ? ` (capped at ${SYSTEM_EXPORT_ROW_CAP})` : ''}; filters: ${JSON.stringify({ event_type, log_level, resolved, search, sort, archived })}`,
   })
 
   return { rows: truncated ? rows.slice(0, SYSTEM_EXPORT_ROW_CAP) : rows, truncated }

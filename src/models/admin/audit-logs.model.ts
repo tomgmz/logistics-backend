@@ -3,6 +3,7 @@ import { GetLogsQuery } from '../../types/audit-logs.types.js'
 import { readInPages } from '../../lib/read-in-pages.js'
 import { searchOrFilters, searchWords } from '../../lib/paginate.js'
 import { readableLogs } from '../../lib/log-text.js'
+import { logWindow } from '../../lib/log-retention.js'
 
 /**
  * For each word of the search, the users whose first or last name holds it:
@@ -43,7 +44,7 @@ const NOT_SYSTEM_ONLY = `(${SYSTEM_ONLY_AUDIT_ACTIONS.join(',')})`
 // The list and the export share this, so "export what I'm looking at" really
 // does export the same filtered, same-ordered rows.
 function filteredQuery(
-  { log_type, search, from, to, sort = 'desc' }: GetLogsQuery,
+  { log_type, search, from, to, sort = 'desc', archived = false }: GetLogsQuery,
   names: Map<string, string[]>,
   options?: { count: 'exact' },
 ) {
@@ -60,6 +61,8 @@ function filteredQuery(
     `, options)
     .not('action', 'in', NOT_SYSTEM_ONLY)
 
+  // Newer than 3 months on the Logs screens, 3–12 months in the Archive.
+  q = logWindow(q, archived)
   if (log_type) q = q.eq('log_type', log_type)
   // Whole Manila days (+08:00), both ends included.
   if (from) q = q.gte('timestamp', `${from}T00:00:00+08:00`)
@@ -122,10 +125,11 @@ export async function findById(logId: string) {
 }
 
 export async function getStats() {
-  const { data, error } = await supabase
-    .from('audit_logs')
-    .select('log_type')
-    .not('action', 'in', NOT_SYSTEM_ONLY)
+  // The Logs screens' window only; archived rows are not counted.
+  const { data, error } = await logWindow(
+    supabase.from('audit_logs').select('log_type').not('action', 'in', NOT_SYSTEM_ONLY),
+    false,
+  )
 
   if (error) throw error
 

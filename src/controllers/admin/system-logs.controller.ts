@@ -31,6 +31,8 @@ function queryFrom(req: Request): GetSystemLogsQuery {
     from:      dayParam(req.query.from),
     to:        dayParam(req.query.to),
     sort:       (req.query.sort === 'asc' ? 'asc' : 'desc'),
+    // The Archive module's tab: rows 3–12 months old.
+    archived:  req.query.archived === 'true',
     page:       req.query.page  ? Number(req.query.page)  : 1,
     limit:      req.query.limit ? Number(req.query.limit) : 15,
   }

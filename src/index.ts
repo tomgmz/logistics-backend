@@ -41,6 +41,7 @@ import { startBreakdownScheduler } from './services/notification/breakdown.sched
 import { startLateConfirmationScheduler } from './services/notification/late-confirmation.scheduler.js'
 import { startItAdminRenderScheduler } from './services/admin/it-admin-render.scheduler.js'
 import { startSystemLogIssueScheduler } from './services/admin/system-log-issues.scheduler.js'
+import { startLogRetentionScheduler } from './services/admin/log-retention.scheduler.js'
 import { requestMetrics, startRequestMetrics } from './lib/request-metrics.js'
 import { startLocationPruneScheduler } from './services/driver/tracking.service.js'
 import { reportEmailLinkBaseUrl } from './lib/mailer.js'
@@ -317,6 +318,9 @@ app.listen(PORT, '0.0.0.0', () => {
   startLateConfirmationScheduler();
   startItAdminRenderScheduler();
   startSystemLogIssueScheduler();
+  // Log retention: audit + system logs 3 months on screen, 12 months kept;
+  // info system logs and sign-in history 3 months.
+  startLogRetentionScheduler();
 
   // Drops driver position breadcrumbs past their retention window. The live
   // position table is one row per driver and never needs pruning; the history

@@ -29,13 +29,13 @@ export async function exportLogs(query: GetLogsQuery) {
   const truncated = rows.length > AUDIT_EXPORT_ROW_CAP
   const exported  = truncated ? AUDIT_EXPORT_ROW_CAP : rows.length
 
-  const { log_type, search, sort } = query
+  const { log_type, search, sort, archived } = query
   // The audit trail leaving the system is itself an auditable event. The actor
   // comes from the ambient request context.
   logEvent({
     log_type:    'data_export',
     action:      'audit_logs_exported',
-    description: `Exported ${exported} audit log row(s)${truncated ? ` (capped at ${AUDIT_EXPORT_ROW_CAP})` : ''}; filters: ${JSON.stringify({ log_type, search, sort })}`,
+    description: `Exported ${exported} audit log row(s)${truncated ? ` (capped at ${AUDIT_EXPORT_ROW_CAP})` : ''}; filters: ${JSON.stringify({ log_type, search, sort, archived })}`,
   })
 
   return { rows: truncated ? rows.slice(0, AUDIT_EXPORT_ROW_CAP) : rows, truncated }
