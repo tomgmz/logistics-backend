@@ -69,6 +69,9 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
   cancelled_by,
   cancelled_at,
   client_closed_at,
+  client_cancelled_at,
+  client_cancel_reason,
+  client_cancel_note,
   resubmission_count,
   rejection_fields,
   resubmitted_from,
@@ -217,10 +220,12 @@ export const BOOKING_WITH_RELATIONS_SELECT = `
 
 async function countByStatus(clientId?: string | null): Promise<Record<string, number>> {
   const result = await pool.query<{ status: string; n: string }>(
-    `SELECT status::text AS status, COUNT(*)::int AS n
+    // A client's own cancel is status 'cancelled' too, but its own tab
+    // ("Cancelled"); 'cancelled' alone is an 8338 rejection ("Rejected").
+    `SELECT ${STATUS_KEY_SQL('bookings')} AS status, COUNT(*)::int AS n
        FROM bookings
        ${clientId ? 'WHERE client_id = $1' : ''}
-      GROUP BY status`,
+      GROUP BY 1`,
     clientId ? [clientId] : [],
   )
   let all = 0
@@ -243,17 +248,6 @@ async function countByStatus(clientId?: string | null): Promise<Record<string, n
   )
   out.delayed = parseInt(delayed.rows[0]?.n ?? '0', 10) || 0
 
-  // "Resubmitted" is a tag too (corrected after a rejection, any status now),
-  // the same rows as the Resubmitted badge. Not part of "all".
-  const resub = await pool.query<{ n: string }>(
-    `SELECT COUNT(*)::int AS n
-       FROM bookings
-      WHERE ${RESUBMITTED_SQL('bookings')}
-        ${clientId ? 'AND client_id = $1' : ''}`,
-    clientId ? [clientId] : [],
-  )
-  out.resubmitted = parseInt(resub.rows[0]?.n ?? '0', 10) || 0
-
   const partly = await pool.query<{ n: string }>(
     `SELECT COUNT(*)::int AS n
        FROM bookings
@@ -265,15 +259,20 @@ async function countByStatus(clientId?: string | null): Promise<Record<string, n
   return out
 }
 
-/** Corrected and resubmitted by the client at least once (the Resubmitted badge). */
-const RESUBMITTED_SQL = (t: string) => `COALESCE(${t}.resubmission_count, 0) > 0`
+/**
+ * The status a list tab counts a booking under: its own status, except that a
+ * booking the client cancelled before approval is 'client_cancelled' (shown
+ * as "Cancelled"); a plain 'cancelled' is an 8338 rejection ("Rejected").
+ */
+export const STATUS_KEY_SQL = (t: string) =>
+  `CASE WHEN ${t}.status = 'cancelled' AND ${t}.client_cancelled_at IS NOT NULL THEN 'client_cancelled' ELSE ${t}.status::text END`
 
 /**
  * "Partly failed" (user 2026-11-14): Delivered or Completed with at least one
  * drop-off failed, or (2026-12-06) at least one run (trip stop) failed: each
  * trip carries its own share of the load, so a failed run is goods that did
  * not arrive even when another run delivered to the same drop-off. A tag like
- * Resubmitted, not a status; a booking where NO drop-off was delivered is
+ * Delayed, not a status; a booking where NO drop-off was delivered is
  * status 'failed' instead.
  */
 export const PARTLY_FAILED_SQL = (t: string) =>
@@ -311,10 +310,12 @@ async function findAllPaginated(q: BookingListQuery): Promise<{ rows: BookingWit
 
   if (status === 'delayed') {
     where.push(DELAYED_NOW_SQL('b'))
-  } else if (status === 'resubmitted') {
-    where.push(RESUBMITTED_SQL('b'))
   } else if (status === 'partly_failed') {
     where.push(PARTLY_FAILED_SQL('b'))
+  } else if (status === 'client_cancelled') {
+    where.push(`b.status = 'cancelled' AND b.client_cancelled_at IS NOT NULL`)
+  } else if (status === 'cancelled') {
+    where.push(`b.status = 'cancelled' AND b.client_cancelled_at IS NULL`)
   } else if (status !== 'all') {
     params.push(status)
     where.push(`b.status = $${params.length}`)
@@ -971,6 +972,36 @@ async function closeByClient(bookingId: string): Promise<BookingWithRelations | 
 }
 
 /**
+ * The client cancels their own booking before it is approved (user
+ * 2026-12-07). One statement under the same guard as `update`/`editPending`
+ * (still pending, undecided, nobody assigned), and it bumps review_version, so
+ * an approval landing at the same moment gets a 409 instead of approving a
+ * cancelled booking. cancelled_by is the client; client_cancelled_at is what
+ * tells it apart from an 8338 rejection. Returns null when the guard refused.
+ */
+async function cancelPendingByClient(
+  bookingId: string,
+  opts: { userId: string | null; reason: string | null; note: string | null },
+): Promise<BookingWithRelations | null> {
+  const { rowCount } = await pool.query(
+    `UPDATE bookings
+        SET status = 'cancelled',
+            cancelled_by = $2,
+            cancelled_at = now(),
+            client_cancelled_at = now(),
+            client_cancel_reason = $3,
+            client_cancel_note = $4,
+            review_version = review_version + 1,
+            updated_at = now()
+      WHERE booking_id = $1 AND status = 'pending' AND gm_status = 'pending'
+        AND COALESCE(ops_status, 'pending') <> 'assigned'`,
+    [bookingId, opts.userId, opts.reason, opts.note],
+  )
+  if (!rowCount) return null
+  return findById(bookingId)
+}
+
+/**
  * The client's field-by-field change to a booking still waiting for a decision.
  * One statement, so the change and the review_version bump land together and
  * only while the booking is still undecided (same guard as editPending).
@@ -1051,9 +1082,9 @@ export type DecideResult = 'applied' | 'stale' | 'decided' | 'missing'
  * only if the booking is still undecided AND still on the review_version the
  * approver's screen showed (optimistic concurrency, like ETag / If-Match).
  *
- * The screen lock normally keeps the client and a second approver out while the
- * booking is open, but a lock lapses and fails open when its table is missing;
- * this is the guard that does not. The status, the stage and the remarks change
+ * The screen lock keeps a second approver out while the booking is open, but it
+ * lapses, fails open when its table is missing, and never holds back the client
+ * (their edits pass writeSignal, not lockGuard); this is the guard that does. The status, the stage and the remarks change
  * together, so a decision can never land half-way or twice.
  */
 async function decidePending(
@@ -1719,6 +1750,7 @@ export const BookingModel = {
   editPending,
   findRevisions,
   closeByClient,
+  cancelPendingByClient,
   decidePending,
   updateOpsStatus,
   markFleetRecheckSent,

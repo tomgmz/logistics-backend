@@ -25,6 +25,7 @@ import { requestDriverCallCheck } from '../notification/driver-call.scheduler.js
 import { bookingRef, bookingRefById } from '../../lib/booking-ref.js'
 import { isBeforeScheduledDay, phDay, phDayPlusMonth, phTimeHHMM, SAME_DAY_LATEST_CALL_TIME, sameDayBookingOpen } from '../../lib/ph-date.js'
 import { MAX_RESUBMISSIONS } from '../../lib/resubmission.js'
+import { clientCancelReasonText } from '../../lib/client-cancel-reasons.js'
 import { normalizeRejectionFields, rejectionFieldList, REJECTION_FIELDS, type RejectionField } from '../../lib/rejection-fields.js'
 import { notifyStage, hasGmApprovers, emailDeliveryConfirm } from '../notification/notification.service.js'
 import { assertBookingVehicleInService, crewOnBooking, releaseCrew } from '../admin/fleet-availability.service.js'
@@ -797,6 +798,8 @@ function isAwaitingClientAfterRejection(booking: BookingWithRelations): boolean 
     && !booking.resubmitted_as
     && booking.ops_status !== 'assigned'
     && (booking.gm_status === 'rejected' || !!booking.cancelled_by)
+    // The client's own cancel before approval is not a rejection.
+    && !booking.client_cancelled_at
 }
 
 /**
@@ -1050,6 +1053,51 @@ export async function closeRejectedBookingService(
     action:      'booking_closed_by_client',
     description: `Rejected booking ${bookingRef(booking)} cancelled by the client instead of resubmitted`,
   })
+
+  return booking
+}
+
+/**
+ * The client cancels their own booking while it still waits for approval
+ * (user 2026-12-07). Industry: Lalamove, Grab, Onfleet and Shipday let the
+ * customer cancel free until a driver is assigned; here an approved booking is
+ * already final (user 2026-12-03), so the window closes at the decision. The
+ * record is kept (status cancelled, labelled "Cancelled", never "Rejected"),
+ * with an optional reason. Whoever decides bookings is told.
+ */
+export async function cancelPendingBookingService(
+  bookingId: string,
+  input: { reason?: string | null; note?: string | null },
+  viewer: BookingViewer,
+  userId?: string | null,
+): Promise<BookingWithRelations> {
+  const existing = await BookingModel.findById(bookingId)
+  if (!existing) throw notFound('Booking not found')
+  assertBookingOwnership(existing, viewer)
+
+  const notCancellable =
+    'This booking was already approved or rejected, so it can no longer be cancelled here. ' +
+    'If something has changed, tap "Talk to our team" in the help assistant.'
+  if (existing.status !== 'pending' || existing.gm_status !== 'pending') throw conflict(notCancellable)
+  const crew = await crewOnBooking(bookingId)
+  if (crew.driver_id || crew.truck_id) {
+    throw conflict('A vehicle and driver are already assigned to this booking, so it can no longer be cancelled here.')
+  }
+
+  const reason = input.reason ?? null
+  const note   = input.note?.trim() || null
+  const booking = await BookingModel.cancelPendingByClient(bookingId, { userId: userId ?? null, reason, note })
+  // Decided (or assigned) between the read above and the write.
+  if (!booking) throw conflict(notCancellable)
+
+  const why = clientCancelReasonText(reason, note)
+  logEvent({
+    user_id:     userId,
+    log_type:    'booking',
+    action:      'booking_cancelled_by_client',
+    description: `Booking ${bookingRef(booking)} cancelled by the client before approval${why ? ` (${why})` : ''}`,
+  })
+  void notifyStage('client_cancelled', booking, { reason: why })
 
   return booking
 }

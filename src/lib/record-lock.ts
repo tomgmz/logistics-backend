@@ -244,6 +244,46 @@ export const fromParam = (name: string): LockIdResolver => (req) => {
 }
 
 /**
+ * For a client's own write to their booking: never blocked by a lock, but
+ * still counted as a write.
+ *
+ * A record lock keeps two staff members from editing one booking at once.
+ * Opening a booking in Booking Management takes it, so with `lockGuard` a
+ * client could not resubmit, edit or close their own booking while someone
+ * merely had it open. The routes using this one protect themselves instead:
+ * each write re-checks the booking's state in the same SQL statement or
+ * transaction (row lock + "still pending / still rejected" guard), and staff
+ * decisions carry `review_version`, so a client change that lands first turns
+ * the decision into a 409 rather than a silent overwrite.
+ *
+ * On a 2xx the record's write_seq is bumped, so any staff screen open on the
+ * booking reloads and shows the client's change.
+ */
+export function writeSignal(type: LockType, resolveId: LockIdResolver): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const userId = req.user?.sub
+    if (!userId) return next()
+
+    let id: string | null | undefined
+    try {
+      id = await resolveId(req)
+    } catch (err) {
+      return next(err)
+    }
+    if (!id) return next()
+
+    res.once('close', () => {
+      if (!(res.headersSent && res.statusCode >= 200 && res.statusCode < 300)) return
+      bumpWrite(type, id!, userId).catch((err) => {
+        if (!isMissingLockInfra(err)) console.warn('[record-lock] write signal failed', type, id, err)
+      })
+    })
+
+    next()
+  }
+}
+
+/**
  * Serialise writes to one record across users.
  *
  *  - Someone else holds the lock → 423, and the handler never runs.

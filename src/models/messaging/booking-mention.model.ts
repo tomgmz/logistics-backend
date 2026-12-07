@@ -1,4 +1,5 @@
 import { pool } from '../../lib/database.js'
+import { STATUS_KEY_SQL } from '../client/booking.model.js'
 
 /*
  * Booking mentions in Messages ("@BK-202610-00033").
@@ -73,7 +74,7 @@ export async function searchMentionable(viewer: MentionViewer, q: string, limit 
   params.push(limit)
 
   const { rows } = await pool.query<MentionableBooking>(
-    `SELECT b.booking_id, b.reference_number, b.status::text AS status, c.company_name,
+    `SELECT b.booking_id, b.reference_number, ${STATUS_KEY_SQL('b')} AS status, c.company_name,
             b.schedule_date::text AS schedule_date
        FROM bookings b
        LEFT JOIN clients c ON c.client_id = b.client_id
@@ -93,7 +94,7 @@ export async function findMentionDetails(viewer: MentionViewer, refs: string[]):
   if (!scope) return []
 
   const { rows } = await pool.query<BookingMentionDetails>(
-    `SELECT b.booking_id, b.reference_number, b.status::text AS status, c.company_name,
+    `SELECT b.booking_id, b.reference_number, ${STATUS_KEY_SQL('b')} AS status, c.company_name,
             b.schedule_date::text AS schedule_date, b.call_time::text AS call_time, b.origin,
             COALESCE((SELECT array_agg(bd.address ORDER BY bd.sequence_order)
                         FROM booking_destinations bd WHERE bd.booking_id = b.booking_id), '{}') AS drop_offs,
@@ -123,7 +124,7 @@ export async function findMentionDetails(viewer: MentionViewer, refs: string[]):
   const rest = refs.filter(r => !rows.some(b => b.reference_number === r))
   if (!rest.length) return rows
   const short = await pool.query<{ reference_number: string; status: string; schedule_date: string | null; call_time: string | null }>(
-    `SELECT b.reference_number, b.status::text AS status, b.schedule_date::text AS schedule_date, b.call_time::text AS call_time
+    `SELECT b.reference_number, ${STATUS_KEY_SQL('b')} AS status, b.schedule_date::text AS schedule_date, b.call_time::text AS call_time
        FROM bookings b
       WHERE b.reference_number = ANY($1::text[])
         AND (

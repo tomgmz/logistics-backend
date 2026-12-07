@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { MAX_DESTINATIONS_PER_BOOKING } from '../../lib/booking-limits.js'
 import { REJECTION_FIELDS } from '../../lib/rejection-fields.js'
+import { CLIENT_CANCEL_REASONS, CLIENT_CANCEL_NOTE_MAX } from '../../lib/client-cancel-reasons.js'
 
 // The parts of the booking a rejection marks as wrong: only these may change
 // when the client resubmits (lib/rejection-fields.ts).
@@ -252,6 +253,13 @@ export const updateBookingStatusSchema = z.object({
 /** The client's account of what went wrong, sent instead of confirming. */
 export const reportDeliveryIssueSchema = z.object({
   note: z.string().trim().min(5, 'Describe the problem in a few words').max(1000),
+})
+
+// The client cancels a booking still waiting for approval: an optional reason
+// from the pick-list and an optional note (user 2026-12-07).
+export const cancelPendingBookingSchema = z.object({
+  reason: z.enum(CLIENT_CANCEL_REASONS).nullable().optional(),
+  note:   z.string().trim().max(CLIENT_CANCEL_NOTE_MAX, `Keep the note under ${CLIENT_CANCEL_NOTE_MAX} characters`).nullable().optional(),
 })
 
 export const gmReviewSchema = z.object({

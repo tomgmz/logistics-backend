@@ -78,6 +78,9 @@ const STAGE_CONFIG: Record<NotificationStage, StageConfig> = {
   // The client changed a booking still waiting for a decision: whoever may
   // decide it is told, so nobody approves it from what they read earlier.
   pending_changed:  { type: 'booking.pending_changed',  audience: 'gm_approvers' },
+  // The client cancelled it before a decision: whoever would have decided it is
+  // told, so nobody opens it to approve (informational, no action button).
+  client_cancelled: { type: 'booking.client_cancelled', audience: 'gm_approvers' },
   rejected_gm:      { type: 'booking.rejected_gm',      audience: 'client' },
   rejected_admin:   { type: 'booking.rejected_admin',   audience: 'client' },
   // The other half of the decision: the client hears about an approval too, not
@@ -263,6 +266,8 @@ function copyFor(
         : { title: 'New booking awaiting your approval', body: `Booking ${label} was submitted by the client and needs your approval.` }
     case 'pending_changed':
       return { title: 'Booking changed by the client', body: `The client changed booking ${label} while it waits for your approval. Check the new details before you decide.` }
+    case 'client_cancelled':
+      return { title: 'Booking cancelled by the client', body: `The client cancelled booking ${label} before it was approved${reason ? `. Reason: ${reason}` : '.'} Nothing more is needed.` }
     case 'rejected_gm':
       return { title: 'Booking rejected', body: `Your booking ${label} was rejected by the General Manager${reason ? `: ${reason}` : '.'} ${toCorrect(extra?.fields)}${nextStepAfterRejection(booking)}` }
     // Turned down by the administrator directly, without going to the GM.

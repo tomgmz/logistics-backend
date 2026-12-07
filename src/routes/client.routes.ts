@@ -7,6 +7,7 @@ import { attachClientScope, attachDriverScope }       from '../middlewares/clien
 import {
   createBookingSchema,
   resubmitBookingSchema,
+  cancelPendingBookingSchema,
   updateBookingSchema,
   updateBookingStatusSchema,
   updateDestinationSchema,
@@ -17,7 +18,7 @@ import {
 import * as BookingController from '../controllers/client/booking.controller.js'
 import * as TrackingController from '../controllers/driver/tracking.controller.js'
 import { requireGmApprover } from '../middlewares/gmApprover.middleware.js'
-import { lockGuard, fromParam, bookingOfDestination } from '../lib/record-lock.js'
+import { lockGuard, writeSignal, fromParam, bookingOfDestination } from '../lib/record-lock.js'
 import { requireOpenContract } from '../middlewares/contract.middleware.js'
 
 const router = Router()
@@ -98,13 +99,23 @@ router.get('/:id/revisions',    authenticate, authenticatedLimiter, canViewBooki
 router.get('/:id/live-position', authenticate, trackingLimiter, canViewBookings, attachClientScope, attachDriverScope, TrackingController.getLivePosition)
 
 router.post('/',                authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, validate(createBookingSchema),       BookingController.createBooking)
-router.patch('/:id',            authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, lockGuard('booking', fromParam('id')), validate(updateBookingSchema),       BookingController.updateBooking)
+router.patch('/:id',            authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, writeSignal('booking', fromParam('id')), validate(updateBookingSchema),       BookingController.updateBooking)
 // A booking 8338 turned down goes back to the client: they correct and resubmit
 // it (it re-enters the General Manager's queue), or cancel it for good.
+// writeSignal, not lockGuard, on the client's own writes: a staff member who
+// only has the booking open in Booking Management holds its lock, and that must
+// not stop the client resubmitting, editing or closing it. Each write re-checks
+// the booking's state in its own SQL and bumps review_version, so a staff
+// decision landing at the same moment gets a 409 instead of overwriting it.
+// DELETE keeps lockGuard: its delete has no such guard (no screen calls it).
 // The whole booking, while it still waits for the General Manager (same body as resubmit).
-router.post('/:id/edit',        authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, lockGuard('booking', fromParam('id')), validate(resubmitBookingSchema), BookingController.editPendingBooking)
-router.post('/:id/resubmit',   authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, lockGuard('booking', fromParam('id')), validate(resubmitBookingSchema), BookingController.resubmitBooking)
-router.post('/:id/close',       authenticate, authenticatedLimiter, isClient, attachClientScope, lockGuard('booking', fromParam('id')), BookingController.closeRejectedBooking)
+router.post('/:id/edit',        authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, writeSignal('booking', fromParam('id')), validate(resubmitBookingSchema), BookingController.editPendingBooking)
+router.post('/:id/resubmit',   authenticate, authenticatedLimiter, isClient, attachClientScope, requireOpenContract, writeSignal('booking', fromParam('id')), validate(resubmitBookingSchema), BookingController.resubmitBooking)
+router.post('/:id/close',       authenticate, authenticatedLimiter, isClient, attachClientScope, writeSignal('booking', fromParam('id')), BookingController.closeRejectedBooking)
+// The client cancels their own booking while it still waits for approval
+// (user 2026-12-07); an approved one is final. No requireOpenContract: taking
+// work away is always allowed.
+router.post('/:id/cancel',      authenticate, authenticatedLimiter, isClient, attachClientScope, writeSignal('booking', fromParam('id')), validate(cancelPendingBookingSchema), BookingController.cancelPendingBooking)
 router.patch('/:id/status',     authenticate, authenticatedLimiter, isCompanyAdmin, attachClientScope, canManageBooking, lockGuard('booking', fromParam('id')), validate(updateBookingStatusSchema), BookingController.updateBookingStatus)
 router.delete('/:id',           authenticate, authenticatedLimiter, isClient, attachClientScope, lockGuard('booking', fromParam('id')), BookingController.deleteBooking)
 

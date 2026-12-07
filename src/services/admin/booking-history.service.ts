@@ -1,4 +1,5 @@
 import { pool } from '../../lib/database.js'
+import { clientCancelReasonText } from '../../lib/client-cancel-reasons.js'
 import { PAUSE_REASON_LABEL, type PauseReason } from '../../types/client/pause.types.js'
 import { incidentLabel } from '../driver/report.service.js'
 import type { IncidentType } from '../../types/driver/report.types.js'
@@ -115,6 +116,7 @@ export async function bookingHistory(bookingId: string): Promise<BookingHistory 
               b.gm_reviewed_at, b.gm_reviewed_role, ru.first_name AS rf, ru.last_name AS rl, ru.role AS r_role,
               b.ops_assigned_at, b.ops_assigned_role, au.first_name AS af, au.last_name AS al, au.role AS a_role,
               b.cancelled_at AT TIME ZONE 'UTC' AS cancelled_at, cu.first_name AS cf, cu.last_name AS cl, cu.role AS c_role,
+              b.client_cancelled_at, b.client_cancel_reason, b.client_cancel_note,
               b.completion_confirmed_at, b.completion_confirmed_role, b.completion_auto,
               ku.first_name AS kf, ku.last_name AS kl,
               b.client_issue_note, b.client_issue_reported_at, b.client_issue_resolved_at, b.client_issue_resolution_note,
@@ -225,8 +227,16 @@ export async function bookingHistory(bookingId: string): Promise<BookingHistory 
     })
   }
 
+  // The client cancelled it themselves before approval (user 2026-12-07).
+  if (String(b.status).toLowerCase() === 'cancelled' && b.client_cancelled_at) {
+    approvals.push({
+      key: 'cancelled', at: iso(b.client_cancelled_at), withTime: false,
+      title: 'Booking Cancelled',
+      by: { label: 'Cancelled by:', name: fullName(b.cf, b.cl) ?? b.company_name ?? null, role: 'client' },
+      remarks: clientCancelReasonText(b.client_cancel_reason, b.client_cancel_note),
+    })
   // A Company Administrator's rejection is stored as a cancellation.
-  if (String(b.status).toLowerCase() === 'cancelled' && gm !== 'rejected') {
+  } else if (String(b.status).toLowerCase() === 'cancelled' && gm !== 'rejected') {
     approvals.push({
       key: 'cancelled', at: iso(b.cancelled_at), withTime: false,
       title: 'Booking Rejected',

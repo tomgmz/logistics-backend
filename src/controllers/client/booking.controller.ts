@@ -15,6 +15,7 @@ import {
   resubmitBookingService,
   editPendingBookingService,
   closeRejectedBookingService,
+  cancelPendingBookingService,
   gmReviewService,
   confirmCompletionService,
   resolveDeliveryIssueService,
@@ -206,6 +207,18 @@ export const closeRejectedBooking = async (req: Request, res: Response) => {
   try {
     const { userId } = getRequestMeta(req)
     const booking = await closeRejectedBookingService(param(req.params.id), viewerFrom(req), userId)
+    res.status(200).json({ status: 'success', data: booking })
+  } catch (error: any) {
+    res.status(statusOf(error)).json({ status: 'error', message: error.message })
+  }
+}
+
+export const cancelPendingBooking = async (req: Request, res: Response) => {
+  try {
+    const { userId } = getRequestMeta(req)
+    const booking = await cancelPendingBookingService(
+      param(req.params.id), { reason: req.body.reason ?? null, note: req.body.note ?? null }, viewerFrom(req), userId,
+    )
     res.status(200).json({ status: 'success', data: booking })
   } catch (error: any) {
     res.status(statusOf(error)).json({ status: 'error', message: error.message })

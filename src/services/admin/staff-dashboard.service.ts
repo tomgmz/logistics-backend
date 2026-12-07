@@ -23,6 +23,7 @@ interface BookingRow {
   reference_number:         string | null
   status:                   string
   gm_status:                string | null
+  client_cancelled_at?:     string | null
   origin:                   string | null
   schedule_date:            string | null
   call_time:                string | null
@@ -78,6 +79,11 @@ function queue(rows: BookingRow[]) {
   return { count: rows.length, items: [...rows].sort(bySchedule).slice(0, LIST_LIMIT).map(toItem) }
 }
 
+/** The status-mix slice: a client's own cancel is "Cancelled", apart from 8338's "Rejected". */
+function mixKey(b: BookingRow): string {
+  return b.status === 'cancelled' && b.client_cancelled_at ? 'client_cancelled' : b.status
+}
+
 async function loadBookings(): Promise<BookingRow[]> {
   const { data, error } = await supabase
     .from('bookings')
@@ -85,7 +91,7 @@ async function loadBookings(): Promise<BookingRow[]> {
       booking_id, reference_number, status, gm_status, origin, schedule_date, call_time,
       created_at, delivered_at, completion_confirmed_at,
       client_issue_reported_at, client_issue_resolved_at, fleet_return_at,
-      delayed_since, paused_at, late_start_for,
+      delayed_since, paused_at, late_start_for, client_cancelled_at,
       stopped_since, stopped_checked_at, no_location_since, no_location_checked_at,
       clients ( company_name )
     `)
@@ -165,7 +171,7 @@ function periodAnalytics(bookings: BookingRow[], period: AnalyticsPeriod, today:
     }
     if (Date.parse(b.created_at) < since) continue
     total++
-    statusMix[b.status] = (statusMix[b.status] ?? 0) + 1
+    statusMix[mixKey(b)] = (statusMix[mixKey(b)] ?? 0) + 1
     const name = toItem(b).client ?? 'Unknown client'
     byClient.set(name, (byClient.get(name) ?? 0) + 1)
   }
@@ -266,7 +272,7 @@ export async function getStaffDashboard() {
     }
   }
   const statusMix = bookings.reduce<Record<string, number>>((acc, b) => {
-    acc[b.status] = (acc[b.status] ?? 0) + 1
+    acc[mixKey(b)] = (acc[mixKey(b)] ?? 0) + 1
     return acc
   }, {})
   const since   = Date.now() - TOP_CLIENT_WINDOW_DAYS * DAY_MS
@@ -312,7 +318,7 @@ export async function getStaffDashboard() {
       totals: {
         bookings:  bookings.length,
         completed: statusMix.completed ?? 0,
-        cancelled: statusMix.cancelled ?? 0,
+        cancelled: (statusMix.cancelled ?? 0) + (statusMix.client_cancelled ?? 0),
       },
       // The Weekly / Monthly toggle's data. The fields above stay for a web
       // build that predates the toggle.

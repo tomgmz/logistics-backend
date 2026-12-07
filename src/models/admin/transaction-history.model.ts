@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase.js'
 import { pool } from '../../lib/database.js'
-import { BOOKING_WITH_RELATIONS_SELECT, PARTLY_FAILED_SQL } from '../client/booking.model.js'
+import { BOOKING_WITH_RELATIONS_SELECT, PARTLY_FAILED_SQL, STATUS_KEY_SQL } from '../client/booking.model.js'
 import type { BookingWithRelations } from '../../types/client/booking.types.js'
 
 /**
@@ -119,12 +119,14 @@ function buildWhere(f: TransactionFilters): { whereSql: string; params: unknown[
     // History keeps every booking that ran late at any point: delay_max_minutes
     // stays after the flag clears (delay.scheduler, for on-time reporting).
     where.push('b.delay_max_minutes > 0')
-  } else if (status === 'resubmitted') {
-    // Corrected and resubmitted by the client at least once (the badge).
-    where.push('COALESCE(b.resubmission_count, 0) > 0')
   } else if (status === 'partly_failed') {
     // Delivered/Completed with at least one failed drop-off (the badge).
     where.push(PARTLY_FAILED_SQL('b'))
+  } else if (status === 'client_cancelled') {
+    where.push(`b.status = 'cancelled' AND b.client_cancelled_at IS NOT NULL`)
+  } else if (status === 'cancelled') {
+    // "Rejected": 8338 turned it down (the client's own cancels have their tab).
+    where.push(`b.status = 'cancelled' AND b.client_cancelled_at IS NULL`)
   } else if (status && status !== 'all') {
     params.push(status)
     where.push(`b.status = $${params.length}`)
@@ -251,10 +253,11 @@ async function countByStatus(f: TransactionFilters): Promise<Record<string, numb
   const { whereSql, params } = buildWhere({ ...f, status: 'all' })
 
   const result = await pool.query<{ status: string; n: string }>(
-    `SELECT b.status::text AS status, COUNT(*)::int AS n
+    // A client's own cancel gets its own tab ("Cancelled"), apart from 8338's rejections.
+    `SELECT ${STATUS_KEY_SQL('b')} AS status, COUNT(*)::int AS n
      ${FROM_SQL}
      ${whereSql}
-     GROUP BY b.status`,
+     GROUP BY 1`,
     params,
   )
 
@@ -275,15 +278,6 @@ async function countByStatus(f: TransactionFilters): Promise<Record<string, numb
     params,
   )
   out.delayed = parseInt(delayed.rows[0]?.n ?? '0', 10) || 0
-
-  // "Resubmitted" cuts across the statuses too.
-  const resub = await pool.query<{ n: string }>(
-    `SELECT COUNT(*)::int AS n
-     ${FROM_SQL}
-     ${whereSql ? `${whereSql} AND` : 'WHERE'} COALESCE(b.resubmission_count, 0) > 0`,
-    params,
-  )
-  out.resubmitted = parseInt(resub.rows[0]?.n ?? '0', 10) || 0
 
   const partly = await pool.query<{ n: string }>(
     `SELECT COUNT(*)::int AS n

@@ -151,6 +151,12 @@ export interface Booking {
   cancelled_at?:          Date | null
   /** The client gave up on a rejected booking instead of resubmitting it. */
   client_closed_at?:      Date | null
+  /** The client cancelled it themselves before approval ("Cancelled", not "Rejected"). */
+  client_cancelled_at?:   Date | null
+  /** Optional reason code they picked (lib/client-cancel-reasons.ts). */
+  client_cancel_reason?:  string | null
+  /** Optional note they typed. */
+  client_cancel_note?:    string | null
   /** How many times the client corrected and resubmitted a rejected booking. */
   resubmission_count?:    number | null
   /** Parts the approver marked wrong at rejection (lib/rejection-fields.ts); null = all may change. */

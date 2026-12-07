@@ -114,6 +114,9 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
       'While a booking is still waiting for approval you can change it yourself: open it in Transaction History ' +
       'and choose Edit Booking. You can change any detail (date, time, pick-up, drop-offs, cargo and documents); ' +
       'saving keeps the same booking number and its place in the approval queue. ' +
+      'You can also cancel it yourself while it waits for approval: choose Cancel Booking next to Edit Booking. ' +
+      'Picking a reason is optional. The booking is kept in Transaction History marked Cancelled, and our team ' +
+      'is told. ' +
       'Once a booking is approved it is final: it can no longer be changed or cancelled, because the vehicle and ' +
       'driver are planned around it. Check every detail before it is approved, and make a new booking if you need ' +
       'another delivery.',
@@ -436,8 +439,9 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'Pending: waiting for approval. Approved: approved, waiting for a vehicle and driver. Assigned: vehicle and ' +
     'driver chosen. In Transit: on the road. Delivered: every drop-off done, waiting for your confirmation. ' +
     'Completed: confirmed by you, or automatically 3 days after delivery. Rejected: the booking was not ' +
-    'accepted, or was stopped and will not go ahead. Failed: nothing could be delivered. Extra notes such as ' +
-    'Resubmitted, Delayed, Paused, Partly Failed or Problem Reported show in small text under the status; ' +
+    'accepted, or was stopped and will not go ahead. Cancelled: you cancelled it yourself before it was ' +
+    'approved. Failed: nothing could be delivered. Extra notes such as ' +
+    'Delayed, Paused, Partly Failed or Problem Reported show in small text under the status; ' +
     'when there are several, the first is written out and the rest show as "+1", "+2" and so on, which you ' +
     'can tap or click to see all of them.'),
   P('ops-records', 'How long are my booking records kept?',
