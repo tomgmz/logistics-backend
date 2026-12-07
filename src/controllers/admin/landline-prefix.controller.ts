@@ -28,8 +28,7 @@ export async function createLandlinePrefix(req: Request, res: Response) {
     const data = await LandlinePrefixService.createLandlinePrefix(req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (error: any) {
-    const status = error.message?.includes('unique') ? 409 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(error.status ?? 500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 
@@ -39,8 +38,7 @@ export async function updateLandlinePrefix(req: Request, res: Response) {
     const data = await LandlinePrefixService.updateLandlinePrefix(param(req.params.id), req.body, userId)
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
-    const status = error.message?.includes('unique') ? 409 : 500
-    res.status(status).json({ status: 'error', message: error.message })
+    res.status(error.status ?? 500).json({ status: 'error', message: error.message, field: error.field })
   }
 }
 

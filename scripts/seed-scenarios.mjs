@@ -476,7 +476,7 @@ try {
     codeIds.push(await ins('handling_codes', 'handling_code_id', { code, name, is_active: k !== 3 }))
   }
   const takenPrefixes = new Set((await db.query(`select prefix from landline_prefixes`)).rows.map((r) => r.prefix))
-  const PREFIXES = [['032', 'Cebu City'], ['045', 'Pampanga'], ['049', 'Laguna'], ['088', 'Cagayan de Oro'], ['033', 'Iloilo City'], ['034', 'Bacolod City'], ['035', 'Dumaguete City'], ['036', 'Roxas City'], ['038', 'Tagbilaran City'], ['042', 'Lucena City'], ['044', 'Bulacan'], ['047', 'Bataan'], ['048', 'Puerto Princesa']]
+  const PREFIXES = [['32', 'Cebu City'], ['45', 'Pampanga'], ['49', 'Laguna'], ['88', 'Cagayan de Oro'], ['33', 'Iloilo City'], ['34', 'Bacolod City'], ['35', 'Dumaguete City'], ['36', 'Roxas City'], ['38', 'Tagbilaran City'], ['42', 'Lucena City'], ['44', 'Bulacan'], ['47', 'Bataan'], ['48', 'Puerto Princesa']]
   for (const [k, [prefix, city]] of PREFIXES.entries()) {
     if (takenPrefixes.has(prefix)) continue
     await ins('landline_prefixes', 'prefix_id', { prefix, city, is_active: k % 6 !== 3 })
