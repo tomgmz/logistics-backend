@@ -62,6 +62,19 @@ export async function getAuthStatus(req: Request, res: Response) {
   }
 }
 
+/** Sign-in email step: does this address have an account? */
+export async function checkEmail(req: Request, res: Response) {
+  try {
+    const registered = await AuthService.isEmailRegistered(req.body.email)
+    // Read by emailCheckLimiter: only "no account" answers count against the network.
+    res.locals.emailRegistered = registered
+    res.status(200).json({ status: 'success', data: { registered } })
+  } catch (err: unknown) {
+    console.error('CHECK EMAIL ERROR:', err)
+    res.status(500).json({ status: 'error', message: 'Could not check this email. Please try again.' })
+  }
+}
+
 export async function requestOtp(req: Request, res: Response) {
   try {
     await AuthService.requestOtp(req.body)

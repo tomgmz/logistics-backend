@@ -295,6 +295,13 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'email does not say why. To find out why or to ask for it back, contact us (see How do I contact 8338 ' +
     'Logistics?). This is different from a locked account, which you can unlock yourself with "Forgot password".'),
 
+  P('biz-no-account-found', 'Sign-in says it could not find an account with my email. What do I do?',
+    'The sign-in page checks your email before asking for a password or code, and stops if no account uses that ' +
+    'address. Check the email for typos and that it is the one your account was set up with (it may be a ' +
+    'different address from the one you use day to day). Accounts are created by 8338 Logistics, not by ' +
+    'signing up: if you need one, or your company was given a different address, contact us (see How do I ' +
+    'contact 8338 Logistics?). An archived (closed) account also counts as no account.'),
+
   // ── Booking details ───────────────────────────────────────────────────────
   P('ops-booking-cargo', 'What cargo details does a booking need?',
     'For each drop-off you enter the goods as Palletized (the default) or Loose. Palletized: number of pallets, ' +

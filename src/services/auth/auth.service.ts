@@ -528,6 +528,17 @@ export async function issueVerifiedSession(
  * permanent-lock panel; a stranger can only see it on an account that is
  * locked right now.
  */
+/**
+ * Whether an address has an account, for the sign-in email step (user
+ * 2026-12-07). An archived account is a deleted one (archive + ban), so it
+ * counts as no account. Deactivated, inactive and locked accounts do count:
+ * the next step explains them, and only to someone who knows the password.
+ */
+export async function isEmailRegistered(email: string): Promise<boolean> {
+  const user = await AuthModel.findUserByEmail(email.trim().toLowerCase())
+  return !!user && user.status !== 'archived'
+}
+
 export async function getAuthStatus(email: string): Promise<AuthStatusResponse> {
   const normalizedEmail = email.trim().toLowerCase()
   const user = await AuthModel.findUserByEmail(normalizedEmail)

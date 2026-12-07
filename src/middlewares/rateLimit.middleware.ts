@@ -279,6 +279,27 @@ export const failedSignInIpLimiter = rateLimit({
 })
 
 /**
+ * The sign-in email step (POST /auth/check-email), which says whether an address
+ * has an account (user 2026-12-07, like Google / Microsoft / Amazon). Only
+ * "no account" answers count: someone working through a list of guesses mostly
+ * gets those, while a real person's own address costs nothing, so an office or
+ * mobile carrier sharing one address is not blocked by its own staff signing in.
+ * 20 unknown emails per 15 minutes per network address.
+ */
+export const emailCheckLimiter = rateLimit({
+  handler: limitTripped('emailCheckLimiter', 'warn'),
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.locals.emailRegistered === true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new SharedRateLimitStore('emailCheckLimiter'),
+  keyGenerator: (req) => ipKeyGenerator(clientIp(req)),
+  message: limitMessage('Too many email checks from this network. Please try again in a few minutes.'),
+})
+
+/**
  * The sign-in screens' lock check (POST /auth/status), which had no limit at all.
  * It no longer says whether an email has an account, so this is a flood
  * backstop: high, per address, because a sign-in calls it several times.

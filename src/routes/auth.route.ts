@@ -3,13 +3,14 @@ import { validate }     from '../middlewares/validate.middleware.js'
 import { authenticate } from '../middlewares/auth.middleware.js'
 import {
   authenticatedLimiter, authLimiter, failedSignInIpLimiter, authStatusLimiter,
-  passwordResetLimiter, resetRequestIpLimiter,
+  passwordResetLimiter, resetRequestIpLimiter, emailCheckLimiter,
   passkeyEnrollLimiter, passkeyAuthLimiter, passkeyOptionsLimiter, sessionLimiter,
 } from '../middlewares/rateLimit.middleware.js'
 import {
   requestOtpSchema,
   verifyOtpSchema,
   authStatusSchema,
+  checkEmailSchema,
   loginSchema,
   changePasswordSchema,
 } from '../schema/auth/auth.schema.js'
@@ -39,6 +40,10 @@ const router = Router()
 router.post('/request-otp', authLimiter, validate(requestOtpSchema), AuthController.requestOtp)
 router.post('/verify-otp',  failedSignInIpLimiter, authLimiter, validate(verifyOtpSchema),  AuthController.verifyOtp)
 router.post('/login',       failedSignInIpLimiter, authLimiter, validate(loginSchema),       AuthController.loginWithPassword)
+// The email step asks this before the password / code step (user 2026-12-07):
+// an address with no account stops there. emailCheckLimiter counts only the
+// "no account" answers per network address.
+router.post('/check-email', emailCheckLimiter, validate(checkEmailSchema),                  AuthController.checkEmail)
 router.post('/status',      authStatusLimiter, validate(authStatusSchema),                    AuthController.getAuthStatus)
 router.post('/refresh',     sessionLimiter, AuthController.refreshToken)
 router.get('/csrf',         sessionLimiter, AuthController.getCsrfToken)
