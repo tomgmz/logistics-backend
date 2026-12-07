@@ -32,6 +32,11 @@ interface BookingRow {
   client_issue_reported_at: string | null
   client_issue_resolved_at: string | null
   fleet_return_at:          string | null
+  paused_at?:               string | null
+  stopped_since?:           string | null
+  stopped_checked_at?:      string | null
+  no_location_since?:       string | null
+  no_location_checked_at?:  string | null
   clients:                  { company_name: string | null } | { company_name: string | null }[] | null
 }
 
@@ -81,6 +86,7 @@ async function loadBookings(): Promise<BookingRow[]> {
       created_at, delivered_at, completion_confirmed_at,
       client_issue_reported_at, client_issue_resolved_at, fleet_return_at,
       delayed_since, paused_at, late_start_for,
+      stopped_since, stopped_checked_at, no_location_since, no_location_checked_at,
       clients ( company_name )
     `)
   if (error) throw error
@@ -211,6 +217,11 @@ export async function getStaffDashboard() {
   // Still Assigned 15+ min after its call time (late-start.scheduler).
   const lateStart      = bookings.filter((b) => b.status === 'assigned' && !!(b as any).late_start_for)
   const lateConfirmations = bookings.filter((b) => lateIds.has(b.booking_id))
+  // On the road and not moving for 30 min, or the phone silent for 30 min
+  // (vehicle-idle.scheduler), until the office marks it Checked.
+  const notMoving      = bookings.filter((b) => b.status === 'in_transit' && !b.paused_at && (
+    (!!b.stopped_since && !b.stopped_checked_at) ||
+    (!!b.no_location_since && !b.no_location_checked_at)))
   const openIssues     = bookings.filter((b) =>
     b.status === 'delivered' && !!b.client_issue_reported_at && !b.client_issue_resolved_at)
   const awaitingClient = bookings.filter((b) =>
@@ -277,6 +288,7 @@ export async function getStaffDashboard() {
       open_issues:       queue(openIssues),
       delayed:           queue(delayed),
       late_start:        queue(lateStart),
+      not_moving:        queue(notMoving),
       late_confirmations: queue(lateConfirmations),
       awaiting_client:   queue(awaitingClient),
       awaiting_return:   queue(awaitingReturn),

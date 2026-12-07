@@ -84,6 +84,8 @@ const ROW_SQL = `
          json_build_object(
            'paused_at', b.paused_at, 'pause_reason', b.pause_reason,
            'breakdown_reported_at', b.breakdown_reported_at, 'breakdown_kind', b.breakdown_kind, 'late_start_for', b.late_start_for,
+           'stopped_since', b.stopped_since, 'stopped_checked_at', b.stopped_checked_at,
+           'no_location_since', b.no_location_since, 'no_location_checked_at', b.no_location_checked_at,
            'delayed_since', b.delayed_since, 'delay_minutes', b.delay_minutes, 'delay_max_minutes', b.delay_max_minutes,
            'resubmission_count', b.resubmission_count,
            'client_issue_note', b.client_issue_note,

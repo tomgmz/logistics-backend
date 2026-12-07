@@ -88,6 +88,12 @@ const SCHEDULERS = [
     interval_minutes: 5,
   },
   {
+    source:           'vehicle-idle.scheduler',
+    label:            'Not moving detection',
+    description:      'Flags an In Transit truck that has stayed within 150 m for 30 minutes away from the pick-up point and the drop-offs (Not moving), or whose phone has sent no location for 30 minutes (No location); tells the Operations Manager and Company Administrator and repeats every 30 minutes until it moves or is marked Checked. Never tells the client.',
+    interval_minutes: 5,
+  },
+  {
     source:           'pause-continuation.scheduler',
     label:            'Paused delivery reminders',
     description:      'Reminds the drivers before a paused delivery continues; reminds operations every 30 minutes once its continuation time passes still paused, and about a pause with no continuation date (after 2 hours, then each morning); reminds operations every 15 minutes while a driver\'s "Ready to continue" is unanswered; tells the General Manager after 2 hours overdue, 1 day with no date, or 1 hour of an unanswered driver request.',

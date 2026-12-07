@@ -70,6 +70,10 @@ const DELIVERY_WITH_RELATIONS_SELECT = `
     delay_minutes,
     delay_expected_at,
     late_start_for,
+    stopped_since,
+    stopped_checked_at,
+    no_location_since,
+    no_location_checked_at,
     breakdown_reported_at,
     breakdown_kind,
     clients (

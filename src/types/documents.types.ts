@@ -197,6 +197,10 @@ export interface DocumentFolder {
   paused_at?:                string | null
   pause_reason?:             string | null
   late_start_for?:           string | null
+  stopped_since?:            string | null
+  stopped_checked_at?:       string | null
+  no_location_since?:        string | null
+  no_location_checked_at?:   string | null
   breakdown_reported_at?:    string | null
   breakdown_kind?:           string | null
   client_issue_reported_at?: string | null

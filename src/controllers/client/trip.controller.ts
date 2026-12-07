@@ -1,5 +1,6 @@
 import { pausedRefusal, sendPausedRefusal } from '../../services/driver/pause-guard.js'
 import { dismissBreakdownService } from '../../services/client/breakdown.service.js'
+import { checkVehicleIdleService, type IdleKind } from '../../services/client/vehicle-idle.service.js'
 import { pausedVehicleProblem } from '../../services/admin/fleet-availability.service.js'
 import { Request, Response } from 'express'
 import {
@@ -432,6 +433,21 @@ export const staffSetMilestone = async (req: Request, res: Response) => {
     res.status(200).json({ status: 'success', data })
   } catch (error: any) {
     res.status(tripProgressStatus(error.message)).json({ status: 'error', message: error.message })
+  }
+}
+
+/** The office reached the driver about a Not moving / No location mark ("Checked"). */
+export const checkVehicleIdle = async (req: Request, res: Response) => {
+  try {
+    const data = await checkVehicleIdleService(
+      param(req.params.bookingId), req.body?.kind as IdleKind, String(req.body?.note ?? ''), driverActor(req))
+    res.status(200).json({ status: 'success', data })
+  } catch (error: any) {
+    const status = error.message.includes('not found') ? 404
+      : error.message.includes('not allowed') ? 403
+      : error.message.startsWith('Say ') ? 400
+      : 500
+    res.status(status).json({ status: 'error', message: error.message })
   }
 }
 

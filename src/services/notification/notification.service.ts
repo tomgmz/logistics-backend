@@ -152,6 +152,11 @@ const STAGE_CONFIG: Record<NotificationStage, StageConfig> = {
   // and reminded every 30 min until it starts or gets a new call time.
   late_start_driver:     { type: 'booking.late_start_driver',     audience: 'drivers' },
   late_start_staff:      { type: 'booking.late_start_staff',      roles: ['operations_manager'] },
+  // vehicle-idle.scheduler.ts: a truck on the road has not moved for 30 min
+  // away from its stops, or its phone has sent no position for 30 min. Office
+  // only, repeated every 30 min until it moves or someone marks it Checked.
+  vehicle_not_moving_staff:  { type: 'booking.vehicle_not_moving_staff',  roles: ['operations_manager'] },
+  vehicle_no_location_staff: { type: 'booking.vehicle_no_location_staff', roles: ['operations_manager'] },
   // start-delivery.service: the driver answered BLOWBAGETS Self "not fit to drive".
   driver_unfit_staff:    { type: 'booking.driver_unfit_staff',    roles: ['operations_manager'] },
   // proof-missing.scheduler.ts: a drop-off delivered without a photo and no
@@ -598,6 +603,24 @@ function copyFor(
                '. Call the driver, set a new call time, or replace the driver or vehicle. ' +
                'You will be reminded every 30 minutes until it starts.',
       }
+    case 'vehicle_not_moving_staff':
+      return {
+        title: extra?.repeat ? 'Truck still not moving' : 'Truck not moving',
+        body:  `The truck on booking ${label} has not moved since ${extra?.callTimeLabel ?? 'earlier'}` +
+               (extra?.minutesLeft ? ` (${formatDuration(extra.minutesLeft)})` : '') +
+               ', away from the pickup point and the drop-offs. Call the driver. ' +
+               'Mark it Checked in the booking once you know why, or pause the delivery. ' +
+               'You will be reminded every 30 minutes until it moves or is checked.',
+      }
+    case 'vehicle_no_location_staff':
+      return {
+        title: extra?.repeat ? 'Still no location from the truck' : 'No location from the truck',
+        body:  `The driver's phone on booking ${label} has sent no location since ${extra?.callTimeLabel ?? 'earlier'}` +
+               (extra?.minutesLeft ? ` (${formatDuration(extra.minutesLeft)})` : '') +
+               ': a dead battery, no signal or the app closed. Call the driver. ' +
+               'Mark it Checked in the booking once you have reached them. ' +
+               'You will be reminded every 30 minutes until the phone reports again or it is checked.',
+      }
   }
 }
 
@@ -682,7 +705,7 @@ export interface NotifyExtra {
   continuationDate?: string
   // pause_unresolved_gm: it is about a driver's unanswered "Ready to continue".
   driverAsked?: boolean
-  // late_start_staff: a repeat of the office notice, not the first one.
+  // late_start_staff / vehicle_*_staff: a repeat of the office notice, not the first one.
   repeat?: boolean
   // proof_missing_staff: how many drop-offs still have no proof.
   dropoffCount?:  number

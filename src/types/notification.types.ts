@@ -52,6 +52,8 @@ export type NotificationType =
   | 'booking.driver_call_reminder' // 3 hours and 1 hour before the driver's call time -> assigned driver(s)
   | 'booking.late_start_driver'    // still Assigned 15 min after the call time -> assigned driver(s), once
   | 'booking.late_start_staff'     // ... -> ops + admin, then every 30 min until it starts
+  | 'booking.vehicle_not_moving_staff'  // in transit, no movement 30 min away from the stops -> ops + admin, every 30 min until it moves or is Checked
+  | 'booking.vehicle_no_location_staff' // in transit, no position from the phone for 30 min -> ops + admin, same repeats
   | 'booking.driver_unfit_staff'   // BLOWBAGETS Self "not fit" at Start Navigation -> ops
   | 'booking.proof_missing_staff'  // drop-off delivered / pickup loaded without a photo, no Proof of Delivery / Pickup -> ops + admin each office morning
   | 'booking.crew_replaced_off'    // office replaced the crew on the road -> the driver taken off
@@ -176,6 +178,8 @@ export type NotificationStage =
   | 'driver_call_reminder'
   | 'late_start_driver'
   | 'late_start_staff'
+  | 'vehicle_not_moving_staff'
+  | 'vehicle_no_location_staff'
   // BLOWBAGETS Self: the driver said they are not fit to drive (2026-11-28).
   | 'driver_unfit_staff'
   | 'proof_missing_staff'

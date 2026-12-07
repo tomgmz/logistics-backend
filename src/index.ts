@@ -35,6 +35,7 @@ import { startDriverCallScheduler } from './services/notification/driver-call.sc
 import { startPauseContinuationScheduler } from './services/notification/pause-continuation.scheduler.js'
 import { startDelayScheduler } from './services/notification/delay.scheduler.js'
 import { startLateStartScheduler } from './services/notification/late-start.scheduler.js'
+import { startVehicleIdleScheduler } from './services/notification/vehicle-idle.scheduler.js'
 import { startProofMissingScheduler } from './services/notification/proof-missing.scheduler.js'
 import { startSupportChatScheduler } from './services/support/support-chat.scheduler.js'
 import { startBreakdownScheduler } from './services/notification/breakdown.scheduler.js'
@@ -310,6 +311,8 @@ app.listen(PORT, '0.0.0.0', () => {
   startDelayScheduler();
   // Flags a booking still Assigned 15 min after its call time; tells the drivers + office.
   startLateStartScheduler();
+  // Flags a truck on the road that has not moved for 30 min, or whose phone went quiet; tells the office.
+  startVehicleIdleScheduler();
   // Reminds the office each office morning about drop-offs with no proof (no photo, no approved Proof of Delivery).
   startProofMissingScheduler();
   startSupportChatScheduler();
