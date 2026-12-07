@@ -13,8 +13,7 @@
  *
  * Keeps: users, clients, drivers ('assigned' -> 'available'), vehicles
  * ('in_use' -> 'available') with odometer readings and services, driver
- * reports with no booking, conversations, support tickets (booking link set
- * NULL by the FK). No folder sweep: odometer photos share delivery_proofs/.
+ * reports with no booking, conversations and support conversations. No folder sweep: odometer photos share delivery_proofs/.
  *
  * A JSON snapshot of the deleted rows is written to backups/ first.
  *

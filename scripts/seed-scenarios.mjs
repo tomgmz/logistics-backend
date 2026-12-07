@@ -1175,41 +1175,6 @@ try {
     }); docs++
   }
 
-  // ----------------------------------------------------------- support tickets
-  const CATS = ['booking', 'delivery', 'tracking', 'documents', 'account', 'other']
-  const SUBJ = ['Where is my delivery?', 'Need a copy of the signed DR', 'Cannot change my company name', 'Wrong drop-off address on my booking', 'Driver arrived earlier than the call time', 'How do I renew our contract?']
-  for (let i = 0; i < 20; i++) {
-    const c = pick(bookingClients, i * 3)
-    const resolved = i % 3 === 0
-    const byStaff = i % 7 === 0
-    const r = scenarioRows.find((x) => x.client.client_id === c.client_id)
-    await ins('support_tickets', 'ticket_id', {
-      client_id: c.client_id, opened_by: byStaff ? pick(admins, i).id : c.id, booking_id: i % 2 === 0 ? r?.bookingId ?? null : null,
-      category: pick(CATS, i), subject: pick(SUBJ, i),
-      message: byStaff ? 'Client called the office: they want a copy of the delivery receipt sent to their accounting team.' : 'Hello, I need help with this. Please get back to me by email. Thank you.',
-      chat_transcript: JSON.stringify(byStaff ? [] : [
-        { role: 'user', text: pick(SUBJ, i), at: ago(60 * (i * 3 + 3)) },
-        { role: 'assistant', text: 'I could not find an answer for that. Would you like to open a ticket?', at: ago(60 * (i * 3 + 3)) },
-      ]),
-      status: resolved ? 'resolved' : 'open', resolved_at: resolved ? ago(60 * i) : null, resolved_by: resolved ? pick(admins, i).id : null,
-      resolution_note: resolved ? 'Replied by email with the requested details.' : null, created_at: ago(60 * (i * 3 + 2)),
-    })
-  }
-
-  // 8338 opens a ticket for the client when a delivery fails (2026-11-14)
-  for (const [k, r] of scenarioRows.filter((r) => r.status === 'failed').entries()) {
-    const ref = (await db.query(`select reference_number from bookings where booking_id = $1`, [r.bookingId])).rows[0].reference_number
-    const resolved = k % 3 === 1
-    await ins('support_tickets', 'ticket_id', {
-      client_id: r.client.client_id, opened_by: k % 2 ? null : ME.id, booking_id: r.bookingId, category: 'delivery',
-      subject: `Delivery failed: ${ref}`,
-      message: 'None of the drop-offs on this booking could be delivered. Our team will contact you about what happens next.',
-      chat_transcript: JSON.stringify([]), status: resolved ? 'resolved' : 'open',
-      resolved_at: resolved ? ago(60 * 5) : null, resolved_by: resolved ? pick(admins, k).id : null,
-      resolution_note: resolved ? 'Client agreed to a new booking for the replacement stock.' : null, created_at: ago(60 * 24 * (k + 1)),
-    })
-  }
-
   // --------------------------------------------------- password reset requests
   const resetPeople = [
     ...people.client.slice(9, 14), ...people.driver.slice(11, 17),
@@ -1240,7 +1205,7 @@ try {
       ['delivery_started', 'Delivery started', 'Your delivery {ref} is on the way.'], ['delivery_delayed', 'Running late', '{ref} is running about 40 min late.'],
       ['delivery_confirm', 'Please confirm your delivery', '{ref} was delivered. Please confirm or report a problem.'], ['rejected_gm', 'Booking not approved', '{ref} was not approved.'],
       ['trip_paused', 'Delivery paused', '{ref} is paused: typhoon. New day: tomorrow 7:00 AM.'], ['delivery_incident', 'Problem on your delivery', 'A problem was reported on {ref}.'],
-      ['delivery_failed', 'Your delivery could not be completed', 'None of the drop-offs on {ref} could be delivered (Goods stolen). We opened a support ticket for you.'],
+      ['delivery_failed', 'Your delivery could not be completed', 'None of the drop-offs on {ref} could be delivered (Goods stolen). Our team will contact you about what happens next.'],
     ],
     driver: [
       ['assigned', 'New delivery', 'You are assigned to {ref}.'], ['driver_call_reminder', 'Call time in 1 hour', 'Be at the warehouse for {ref} by 6:00 AM.'],

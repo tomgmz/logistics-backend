@@ -86,7 +86,7 @@ export function emailKind(subject: string): { label: string; advice: string } {
   if (/license expires/i.test(s))                  return { label: 'License expiry reminder', advice: 'Tell the driver directly and check the address on their account.' }
   if (/contract ends/i.test(s))                    return { label: 'Contract reminder', advice: 'Contact the client directly and check the address on their account.' }
   if (/^Website enquiry/i.test(s))                 return { label: 'Website enquiry', advice: 'Check CONTACT_INBOX_EMAIL on the server.' }
-  if (/^(Re: )?\[[A-Z]+-[\w-]+\] /.test(s))        return { label: 'Support ticket email', advice: 'Reply to the client by phone, and check the address on their account.' }
+  if (/^(Re: )?\[[A-Z]+-[\w-]+\] /.test(s))        return { label: 'Support conversation email', advice: 'Reply to the client by phone, and check the address on their account.' }
   return { label: s ? `"${s}" email` : 'An email', advice: 'Check the address it was sent to.' }
 }
 

@@ -50,7 +50,8 @@ export const MODULE_KEYS = [
   'audit-logs',
   // Incidents drivers raise from the road (the driver app's Reports tab).
   'reports',
-  // Client support tickets (Tickets page + the dashboard queue).
+  // Client support: the Support page (Conversations + Transcripts). Key kept
+  // from when it held tickets (removed 2026-12-07) so saved access rows stay valid.
   'support-tickets',
 ] as const
 export type ModuleKey = (typeof MODULE_KEYS)[number]
@@ -143,7 +144,7 @@ export const ROLE_MODULE_DEFAULTS: Record<ManagedRole, Partial<Record<ModuleKey,
     // Operations is who responds to a driver in trouble: acknowledging and
     // resolving a report is an edit, so Manage All.
     'reports':             'all',
-    // Operations answers client tickets alongside the Company Administrator.
+    // Operations answers client conversations alongside the Company Administrator.
     'support-tickets':     'all',
   },
 }

@@ -28,16 +28,16 @@ const FROM_EMAIL        = process.env.MAIL_FROM_EMAIL || ''
 const FROM_NAME         = process.env.APP_NAME             || 'Logistics'
 
 /**
- * Ticket emails come from a support address people can answer (Zendesk,
+ * Support emails come from a support address people can answer (Zendesk,
  * Freshdesk and Help Scout practice, user 2026-11-19), not no-reply: they say
  * "reply to this email". Replies still go to Reply-To (TICKET_REPLY_EMAIL), so
- * recording is unchanged. TICKET_FROM_EMAIL overrides; the default is
+ * answers are still recorded. TICKET_FROM_EMAIL (env name from the retired tickets) overrides; the default is
  * support@ on the sending domain, which Resend has already verified.
  */
 const TICKET_FROM_EMAIL = process.env.TICKET_FROM_EMAIL?.trim()
   || (FROM_EMAIL.includes('@') ? `support@${FROM_EMAIL.split('@')[1]}` : FROM_EMAIL)
 const TICKET_FROM_NAME  = process.env.TICKET_FROM_NAME?.trim() || '8338 Logistics Support'
-const TICKET_FROM: Address = { email: TICKET_FROM_EMAIL, name: TICKET_FROM_NAME }
+const SUPPORT_FROM: Address = { email: TICKET_FROM_EMAIL, name: TICKET_FROM_NAME }
 const APP_SUPPORT_EMAIL = process.env.APP_SUPPORT_EMAIL    || FROM_EMAIL
 
 /** System Logs source for a send that failed (the IT dashboard's Email card). */
@@ -358,7 +358,7 @@ interface OutgoingEmail {
   to:       Address
   cc?:      Address
   replyTo?: Address | Address[]
-  /** The sender; default MAIL_FROM_EMAIL (no-reply). Ticket emails use TICKET_FROM. */
+  /** The sender; default MAIL_FROM_EMAIL (no-reply). Support conversation emails use SUPPORT_FROM. */
   from?:    Address
   /** For the error message and log: "welcome email". */
   what:     string
@@ -1093,23 +1093,23 @@ export async function sendPasswordResetAlertEmail(params: PasswordResetAlertEmai
 const CONTACT_INBOX_EMAIL =
   process.env.CONTACT_INBOX_EMAIL?.trim() || '8338logisticsservice@gmail.com'
 
-/** The inbox support tickets go to, so the dashboard can open it in Gmail. */
+/** The support Gmail inbox (forwarded support emails, the IT dashboard, reminders). */
 export function supportInboxEmail(): string {
   return CONTACT_INBOX_EMAIL
 }
 
 /**
- * Where replies to a ticket email go. TICKET_REPLY_EMAIL is an address Resend
- * receives for us (Receiving: a <id>.resend.app address, or one on a subdomain
- * with Resend's MX record); every reply there reaches POST
- * /api/webhooks/resend-inbound, is recorded on the ticket and passed on to the
- * inbox. Unset: replies go straight to the inbox as before (not tracked).
+ * Where replies to a support conversation email go. TICKET_REPLY_EMAIL (name
+ * kept from the retired tickets, so Railway needs no change) is an address
+ * Resend receives for us; every reply there reaches POST
+ * /api/webhooks/resend-inbound and is added to the conversation. Unset: the
+ * emails say to answer in the portal instead.
  */
 export function ticketReplyEmail(): string {
   return process.env.TICKET_REPLY_EMAIL?.trim() || CONTACT_INBOX_EMAIL
 }
 
-/** Whether ticket replies are recorded (TICKET_REPLY_EMAIL is set). */
+/** Whether emailed replies are recorded (TICKET_REPLY_EMAIL is set). */
 export function ticketRepliesTracked(): boolean {
   return Boolean(process.env.TICKET_REPLY_EMAIL?.trim())
 }
@@ -1313,145 +1313,29 @@ If nothing is reported, this booking is marked as received automatically on ${au
   })
 }
 
-// ── Support tickets ────────────────────────────────────────────────────────
-//
-// ONE thread both sides share: the ticket email goes TO the client, CC the
-// support inbox, replies to the support inbox. Staff "Reply all" lands in the
-// client's thread; the client's "Reply" lands in the inbox's.
-
-export interface SupportTicketEmailParams {
-  reference:   string
-  clientName:  string
-  companyName: string | null
-  email:       string
-  category:    string
-  subject:     string
-  message:     string
-  bookingRef:  string | null
-  /** What the chatbot showed before the client asked for a person. */
-  transcript:  Array<{ from: 'client' | 'bot'; text: string }>
-  /** The staff member who opened it for the client; null when the client did. */
-  openedBy?:   string | null
-}
-
-/** The ticket subject, shared by every email in the thread. */
-export function supportTicketSubject(reference: string, subject: string): string {
-  return `[${reference}] ${subject}`
-}
-
-export async function sendSupportTicketEmail(p: SupportTicketEmailParams): Promise<void> {
-  const rows: Array<[string, string]> = [
-    ['Ticket',   p.reference],
-    ['Client',   p.clientName],
-    ['Company',  p.companyName ?? 'Not given'],
-    ['Email',    p.email],
-    ['Topic',    p.category],
-    ['Booking',  p.bookingRef ?? 'None'],
-    ['Received', formatManilaTimestamp()],
-  ]
-  const transcript = p.transcript
-    .map((m) => `${m.from === 'client' ? 'Client' : 'Assistant'}: ${m.text}`)
-    .join('\n')
-  // Opened by the office for the client (a call, an email, a walk-in).
-  const intro = p.openedBy
-    ? `Hi ${p.clientName}, our team opened support ticket ${p.reference} for you, from what you told us. ` +
-      'We will reply in this email thread. To add details or correct anything, simply reply to this email.'
-    : `Hi ${p.clientName}, we received your support ticket ${p.reference}. Our team will reply in this ` +
-      'email thread. To add details, simply reply to this email.'
-  const footer = p.openedBy
-    ? `Our team opened this support ticket for you on the ${APP_NAME} website.`
-    : `You opened a support ticket on the ${APP_NAME} website.`
-
-  const html = layoutHtml({
-    label:  'Support Ticket',
-    blocks: [
-      para(esc(intro)),
-      detailRows(rows),
-      quoted(`Subject: ${p.subject}`, p.message),
-      transcript ? quoted('Your conversation with the help assistant', transcript) : '',
-    ],
-    footer,
-  })
-  const text = layoutText([
-    intro, '', rowsText(rows), '', `Subject: ${p.subject}`, p.message,
-    ...(transcript ? ['', 'Your conversation with the help assistant:', transcript] : []),
-  ].join('\n'), footer)
-
-  await deliver({
-    from:    TICKET_FROM,
-    about:   p.email,
-    subject: supportTicketSubject(p.reference, p.subject),
-    html, text,
-    to:      { email: p.email, name: p.clientName },
-    cc:      { email: CONTACT_INBOX_EMAIL },
-    replyTo: { email: ticketReplyEmail() },
-    what:    'support ticket email',
-  })
-}
-
-/** Staff marked the ticket resolved. */
-export async function sendSupportTicketResolvedEmail(p: {
-  reference: string; clientName: string; email: string; subject: string; note: string | null
-}): Promise<void> {
-  const plain  = `Hi ${p.clientName}, your support ticket ${p.reference} (${p.subject}) has been marked resolved. If something is still wrong, reply to this email or open a new ticket from the help assistant.`
-  const footer = `You opened a support ticket on the ${APP_NAME} website.`
-
-  await deliver({
-    from:    TICKET_FROM,
-    // Same subject (Re:) and people as the ticket, so it stays in the thread.
-    subject: `Re: ${supportTicketSubject(p.reference, p.subject)}`,
-    html:    layoutHtml({ label: 'Support Ticket Resolved', blocks: [para(esc(plain)), p.note ? quoted('Note from our team', p.note) : ''], footer }),
-    text:    layoutText([plain, ...(p.note ? ['', 'Note from our team:', p.note] : [])].join('\n'), footer),
-    to:      { email: p.email, name: p.clientName },
-    cc:      { email: CONTACT_INBOX_EMAIL },
-    replyTo: { email: ticketReplyEmail() },
-    what:    'support ticket resolved email',
-  })
-}
+// ── Support conversations by email ──────────────────────────────────────────
 
 /**
- * A reply to a ticket reached the reply address but not the inbox (the client
- * pressed Reply, not Reply all): pass it on so staff see it in the same Gmail
- * thread. Reply all from Gmail answers the sender and keeps the reply address
- * in the loop, so the answer is recorded too.
+ * An email reached the reply address that could not be added to a
+ * conversation (not from the client's account address, no [CHT-…] in the
+ * subject, or no such conversation): pass it on to the support inbox so staff
+ * still see it. Replying from Gmail answers the sender directly.
  */
-export async function sendTicketReplyForward(p: {
+export async function sendSupportReplyForward(p: {
   subject: string; reference: string; fromEmail: string; fromName: string | null; body: string; note?: string | null
 }): Promise<void> {
   const who    = p.fromName ? `${p.fromName} <${p.fromEmail}>` : p.fromEmail
-  const intro  = `${who} replied to support ticket ${p.reference}.` + (p.note ? ` ${p.note}` : '')
-  const footer = 'Use Reply all so your answer reaches them and is recorded on the ticket.'
+  const intro  = `${who} wrote about ${p.reference}. It was not added to a conversation in the portal.` + (p.note ? ` ${p.note}` : '')
+  const footer = 'Replying here answers them by email only; the portal will not show it.'
   await deliver({
-    from:    TICKET_FROM,
+    from:    SUPPORT_FROM,
     about:   p.fromEmail,
     subject: p.subject,
-    html:    layoutHtml({ label: 'Ticket Reply', blocks: [para(esc(intro)), quoted('Their message', p.body || '(no text)')], footer }),
+    html:    layoutHtml({ label: 'Support Email', blocks: [para(esc(intro)), quoted('Their message', p.body || '(no text)')], footer }),
     text:    layoutText([intro, '', p.body || '(no text)'].join('\n'), footer),
     to:      { email: CONTACT_INBOX_EMAIL },
-    replyTo: [{ email: p.fromEmail, name: p.fromName }, { email: ticketReplyEmail() }],
-    what:    'ticket reply forward',
-  })
-}
-
-/**
- * Staff answered a ticket without the client on the email (plain Reply on the
- * ticket email, which only reaches the reply address): send it on to the
- * client, CC the inbox, replies to the reply address.
- */
-export async function sendTicketStaffReplyToClient(p: {
-  subject: string; reference: string; clientName: string; clientEmail: string; body: string
-}): Promise<void> {
-  const intro  = `Hi ${p.clientName}, our team replied to your support ticket ${p.reference}:`
-  const footer = 'To answer, simply reply to this email.'
-  await deliver({
-    from:    TICKET_FROM,
-    subject: p.subject,
-    html:    layoutHtml({ label: 'Support Ticket', blocks: [para(esc(intro)), quoted('Our reply', p.body || '(no text)')], footer }),
-    text:    layoutText([intro, '', p.body || '(no text)'].join('\n'), footer),
-    to:      { email: p.clientEmail, name: p.clientName },
-    cc:      { email: CONTACT_INBOX_EMAIL },
-    replyTo: { email: ticketReplyEmail() },
-    what:    'ticket staff reply to client',
+    replyTo: { email: p.fromEmail, name: p.fromName },
+    what:    'support email forward',
   })
 }
 
@@ -1459,7 +1343,8 @@ export async function sendTicketStaffReplyToClient(p: {
  * A staff reply in a client's support conversation the client hasn't read
  * within 15 minutes (user 2026-11-22, Intercom's "reply by email"). The subject
  * carries [CHT-000123] and Reply-To is the tracked reply address, so answering
- * the email adds to the same conversation (ticket-replies.service routes it).
+ * the email adds to the same conversation (inbound-email.service routes it;
+ * on a closed conversation it starts a follow-up one).
  */
 export async function sendConversationReplyEmail(p: {
   reference:   string
@@ -1480,7 +1365,7 @@ export async function sendConversationReplyEmail(p: {
     url ? button(url, 'Open The Conversation') : '',
   ]
   await deliver({
-    from:    TICKET_FROM,
+    from:    SUPPORT_FROM,
     subject: `[${p.reference}] Our team replied to your message`,
     html:    layoutHtml({ label: 'Message From 8338 Team', blocks, footer }),
     text:    layoutText([intro, '', ...p.replies.map((r) => `${r.name}: ${r.text || '(photo)'}`), '', url ?? ''].join('\n'), footer),
@@ -1502,7 +1387,7 @@ export async function sendConversationReminderEmail(p: {
     ? 'Reply to this email to answer; it is added to the same conversation.'
     : 'Answer in the portal: open the help assistant and go to Messages.'
   await deliver({
-    from:    TICKET_FROM,
+    from:    SUPPORT_FROM,
     subject: `[${p.reference}] Did our reply solve it?`,
     html:    layoutHtml({ label: 'Message From 8338 Team', blocks: [para(escapeHtml(intro)), url ? button(url, 'Open The Conversation') : ''], footer }),
     text:    layoutText([intro, '', url ?? ''].join('\n'), footer),
@@ -1639,7 +1524,7 @@ export async function sendClientDataExportEmail(p: {
     'have now passed, so signing in is closed. Here is a copy of the data your company has in our system.'
   const what =
     'The zip file holds spreadsheets (CSV, which opens in Excel or Google Sheets) of your account details, bookings, ' +
-    'drop-offs, cargo, stop times, support tickets and messages, plus the delivery documents and proof photos you could see in the app.'
+    'drop-offs, cargo, stop times, support conversations and messages, plus the delivery documents and proof photos you could see in the app.'
   const rows: Array<[string, string]> = [
     ['Company',          company],
     ['Contract ended',   p.endedOn],

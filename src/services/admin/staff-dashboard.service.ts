@@ -2,8 +2,6 @@ import { pool } from '../../lib/database.js'
 import { supabase } from '../../lib/supabase.js'
 import { phDay } from '../../lib/ph-date.js'
 import { getAllTrucks } from './truck.service.js'
-import { listTickets } from '../support/support.service.js'
-import { supportInboxEmail } from '../../lib/mailer.js'
 
 /**
  * The staff dashboards: what is waiting on each desk, plus the Company
@@ -178,13 +176,21 @@ function periodAnalytics(bookings: BookingRow[], period: AnalyticsPeriod, today:
   }
 }
 
+/** Client conversations passed to the team and not answered yet. */
+async function waitingConversations(): Promise<number> {
+  const { count, error } = await supabase
+    .from('support_conversations').select('conversation_id', { count: 'exact', head: true }).eq('status', 'waiting')
+  if (error) throw error
+  return count ?? 0
+}
+
 export async function getStaffDashboard() {
-  const [bookings, trucks, reports, flaggedVendors, openTickets] = await Promise.all([
+  const [bookings, trucks, reports, flaggedVendors, waitingClients] = await Promise.all([
     loadBookings(),
     getAllTrucks(),
     openDriverReports(),
     flaggedVendorDrivers(),
-    listTickets('open'),
+    waitingConversations(),
   ])
   // Late confirmations (after a driver swap) waiting for Accept / Dismiss.
   const { rows: lateRows } = await pool.query<{ booking_id: string }>(
@@ -281,28 +287,8 @@ export async function getStaffDashboard() {
       ...Object.fromEntries(Object.entries(vehicles).map(([k, v]) => [k, { count: v.length, items: v.slice(0, LIST_LIMIT) }])),
     },
     open_driver_reports:    reports,
-    // Client support tickets waiting on a reply (oldest first). Answered by
-    // email; marked resolved from the dashboard.
-    support_tickets: {
-      // The inbox the tickets were emailed to; the dashboard opens it in Gmail.
-      inbox: supportInboxEmail(),
-      count: openTickets.length,
-      items: openTickets.slice(0, LIST_LIMIT).map((t: any) => ({
-        ticket_id:  t.ticket_id,
-        reference:  t.reference,
-        subject:    t.subject,
-        category:   t.category,
-        client:     (Array.isArray(t.clients) ? t.clients[0] : t.clients)?.company_name ?? null,
-        // The client's account: the thread is with them, even when staff opened it.
-        email:      (() => {
-          const c = Array.isArray(t.clients) ? t.clients[0] : t.clients
-          const u = Array.isArray(c?.users) ? c.users[0] : c?.users
-          return u?.email ?? (Array.isArray(t.opener) ? t.opener[0] : t.opener)?.email ?? null
-        })(),
-        booking:    (Array.isArray(t.bookings) ? t.bookings[0] : t.bookings)?.reference_number ?? null,
-        created_at: t.created_at,
-      })),
-    },
+    // Client support conversations waiting for our team (Support → Conversations).
+    support_waiting: { count: waitingClients },
     flagged_vendor_drivers: flaggedVendors,
     analytics: {
       series:      days.map((d) => ({ day: d, created: created.get(d)!, delivered: delivered.get(d)! })),

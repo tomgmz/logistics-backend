@@ -35,7 +35,6 @@ import {
   type StopProofPosition,
 } from '../../lib/stop-geofence.js'
 import { claimDeliveryStart } from '../driver/start-delivery.service.js'
-import { openFailedDeliveryTicket } from '../support/support.service.js'
 import { assertNoPendingLoadTransfer } from '../driver/crew-actor.js'
 
 /**
@@ -1444,7 +1443,7 @@ export async function driverCompleteBookingService(
 
   // Nothing arrived anywhere (user 2026-11-14): the booking ends Failed, not
   // Delivered. Final like Cancelled: the client isn't asked to confirm, it never
-  // auto-completes, and 8338 opens the follow-up ticket for them. One drop-off
+  // auto-completes, and the office follows up with them. One drop-off
   // delivered = Delivered (with the "Partly failed" tag), as couriers do.
   if (!destinations.some((d) => d.status === 'delivered')) {
     const failed = await BookingModel.markFailed(bookingId)
@@ -1458,13 +1457,12 @@ export async function driverCompleteBookingService(
       description: `No drop-off on booking ${bookingRef(failed)} was delivered; the booking ended Failed` +
         (reason ? `. ${reason}` : ''),
     })
-    // The office's "Report a problem" sends its own notices and opens the ticket
-    // (it knows which part of its note the client may read); this path covers
-    // the driver's own failed drop-offs closing the booking.
+    // The office's "Report a problem" sends its own notices (it knows which
+    // part of its note the client may read); this path covers the driver's own
+    // failed drop-offs closing the booking.
     if (!actor.office) {
       void notifyStage('delivery_failed', failed)
       void notifyStage('delivery_failed_staff', failed)
-      void openFailedDeliveryTicket(failed as any, null, null)
     }
     await BookingModel.settleDelivery(bookingId, 'failed')
     // The truck still went out: driver and vehicle stay held until it is back

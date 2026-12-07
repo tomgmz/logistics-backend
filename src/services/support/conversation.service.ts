@@ -4,7 +4,6 @@ import { logEvent } from '../../lib/log-event.js'
 import { logSystem } from '../../lib/log-system.js'
 import { isOfficeOpen, lastClosing, AFTER_HOURS_TEXT } from '../../lib/office-hours.js'
 import { sendConversationReplyEmail, sendConversationReminderEmail } from '../../lib/mailer.js'
-import { openTicketFromConversation, ticketRef, type TicketCategory } from './support.service.js'
 import * as notificationModel from '../../models/notification/notification.model.js'
 import * as push from '../messaging/push.service.js'
 import type { CreateNotificationInput, NotificationRow, NotificationType } from '../../types/notification.types.js'
@@ -21,18 +20,15 @@ import type { CreateNotificationInput, NotificationRow, NotificationType } from 
  *   replied    the team answered; waiting on the client. A reply the client
  *              hasn't read in 15 minutes is emailed; answering that email adds
  *              to the conversation. Quiet 3 days → a reminder; 7 days → resolved.
- *   resolved   by staff or by itself. A client message within 7 days reopens
- *              it; after that they start a new conversation.
+ *   resolved   by staff or by itself: FINAL (user 2026-12-07, Zendesk
+ *              messaging). It moves to the staff Transcripts tab, read-only;
+ *              nobody can write in it again. The client's next question starts
+ *              a new conversation (from the closed one it links back with
+ *              follows_id), and an emailed answer to a closed one starts a
+ *              follow-up conversation for the team.
  *
- * Staff = the Company Administrator and the Operations Manager (the desk that
- * already handles tickets).
- *
- * Tickets (user 2026-11-22, simple hand-off): staff may turn a conversation
- * into a ticket. The ticket carries the whole conversation; the conversation
- * closes at once with "Continued as ticket TCK-…". The link is for reference
- * only (each shows the other's number); statuses are never synced, so one
- * thing is open at a time. A client message within 7 days reopens the chat as
- * a normal conversation and leaves the ticket alone.
+ * Staff = the Company Administrator and the Operations Manager. Tickets were
+ * removed 2026-12-07 (user): conversations are the only support channel.
  *
  * Collisions (user 2026-11-22, Zendesk's three layers): the first staff
  * member to reply owns the conversation (assigned_to); anyone else must "Take
@@ -42,7 +38,6 @@ import type { CreateNotificationInput, NotificationRow, NotificationType } from 
  */
 
 export const TEAM_ROLES = ['admin', 'operations_manager']
-export const REOPEN_DAYS      = 7
 /**
  * Closing timers (user 2026-11-22; Freshchat / respond.io / Zoho close a quiet
  * bot chat after 24 h; Intercom and Zendesk close a customer-silent one after
@@ -77,7 +72,8 @@ export interface ConversationRow {
   resolved_at:            string | null
   resolved_by:            string | null
   resolved_reason:        'staff' | 'auto' | null
-  ticket_id:              string | null
+  /** The closed conversation this one follows up (client asked again from it, or answered its email). */
+  follows_id:             string | null
   after_hours_notice_at:  string | null
   emailed_at:             string | null
   /** When the "did this solve it?" reminder went out (3 quiet days after a staff reply). */
@@ -100,6 +96,7 @@ export interface MessageRow {
 }
 
 const err = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode })
+const closedErr = (message: string) => Object.assign(err(message, 409), { code: 'closed' })
 
 export function conversationRef(n: number | string): string {
   return `CHT-${String(n).padStart(6, '0')}`
@@ -198,12 +195,12 @@ async function requireOwn(id: string, clientUserId: string): Promise<Conversatio
 /** One conversation with its messages and writers' names. */
 async function detail(conv: ConversationRow) {
   const messages = await messagesOf(conv.conversation_id)
-  let ticket_reference: string | null = null
-  if (conv.ticket_id) {
-    const { data: t } = await supabase.from('support_tickets').select('ticket_number').eq('ticket_id', conv.ticket_id).maybeSingle()
-    ticket_reference = t ? ticketRef((t as any).ticket_number) : null
+  let follows_reference: string | null = null
+  if (conv.follows_id) {
+    const { data: f } = await supabase.from('support_conversations').select('conversation_number').eq('conversation_id', conv.follows_id).maybeSingle()
+    follows_reference = f ? conversationRef((f as any).conversation_number) : null
   }
-  return { ...conv, ticket_reference, reference: conversationRef(conv.conversation_number), messages, authors: await authorsOf(messages) }
+  return { ...conv, follows_reference, reference: conversationRef(conv.conversation_number), messages, authors: await authorsOf(messages) }
 }
 
 export async function getForClient(id: string, clientUserId: string) {
@@ -218,19 +215,20 @@ export async function getForStaff(id: string) {
   ])
   const c: any = client.data
   const u: any = Array.isArray(c?.users) ? c.users[0] : c?.users
-  let assignee_name: string | null = null
-  if (conv.assigned_to) {
-    const { data: a } = await supabase.from('users').select('first_name, last_name').eq('user_id', conv.assigned_to).maybeSingle()
-    assignee_name = personName(a as any) || null
+  const nameOf = async (userId: string | null) => {
+    if (!userId) return null
+    const { data: a } = await supabase.from('users').select('first_name, last_name').eq('user_id', userId).maybeSingle()
+    return personName(a as any) || null
   }
-  return { ...base, company_name: c?.company_name ?? null, client_name: personName(u) || null, client_email: u?.email ?? null, assignee_name }
+  const [assignee_name, resolver_name] = await Promise.all([nameOf(conv.assigned_to), nameOf(conv.resolved_by)])
+  return { ...base, company_name: c?.company_name ?? null, client_name: personName(u) || null, client_email: u?.email ?? null, assignee_name, resolver_name }
 }
 
 /** The staff inbox: every conversation that ever reached the team, plus counts. */
 export async function listForStaff(readerId: string) {
   const { data, error } = await supabase
     .from('support_conversations')
-    .select('*, clients ( company_name, users ( first_name, last_name ) ), assignee:users!support_conversations_assigned_to_fkey ( first_name, last_name )')
+    .select('*, clients ( company_name, users ( first_name, last_name ) ), assignee:users!support_conversations_assigned_to_fkey ( first_name, last_name ), resolver:users!support_conversations_resolved_by_fkey ( first_name, last_name )')
     .order('last_message_at', { ascending: false }).limit(1000)
   if (error) throw error
   const rows = (data ?? []) as (ConversationRow & { clients: any })[]
@@ -239,7 +237,9 @@ export async function listForStaff(readerId: string) {
     const u = Array.isArray(r.clients?.users) ? r.clients.users[0] : r.clients?.users
     return {
       ...r, company_name: r.clients?.company_name ?? null, client_name: personName(u) || null,
-      assignee_name: r.assignee ? personName(r.assignee) || null : null, clients: undefined, assignee: undefined,
+      assignee_name: r.assignee ? personName(r.assignee) || null : null,
+      resolver_name: r.resolver ? personName(r.resolver) || null : null,
+      clients: undefined, assignee: undefined, resolver: undefined,
     }
   })
 }
@@ -341,10 +341,18 @@ async function afterHoursNotice(conv: ConversationRow): Promise<void> {
   if (data?.length) await systemLine(conv, 'after_hours', AFTER_HOURS_TEXT)
 }
 
-/** A client starts a conversation (their first question to the assistant). */
-export async function create(clientId: string, clientUserId: string, title: string): Promise<ConversationRow> {
+/**
+ * A client starts a conversation (their first question to the assistant).
+ * followsId: the closed conversation they asked again from, linked for staff.
+ */
+export async function create(clientId: string, clientUserId: string, title: string, followsId?: string | null): Promise<ConversationRow> {
+  let follows_id: string | null = null
+  if (followsId) {
+    const prev = await requireOwn(followsId, clientUserId)
+    if (prev.status === 'resolved') follows_id = prev.conversation_id
+  }
   const { data, error } = await supabase.from('support_conversations')
-    .insert({ client_id: clientId, client_user_id: clientUserId, title: title.trim().slice(0, 150) })
+    .insert({ client_id: clientId, client_user_id: clientUserId, title: title.trim().slice(0, 150), follows_id })
     .select('*').single()
   if (error) throw error
   const conv = data as ConversationRow
@@ -355,20 +363,16 @@ export async function create(clientId: string, clientUserId: string, title: stri
 /**
  * The assistant part: the web posts each question and the answer it showed.
  * Only while the assistant is still the one answering. The answers are the
- * client's own record of what they were told (like a ticket's transcript).
+ * client's own record of what they were told.
  */
 export async function appendAssistantLines(
   id: string, clientUserId: string,
   lines: { author: 'client' | 'assistant'; text: string; meta?: Record<string, unknown> | null }[],
 ): Promise<MessageRow[]> {
   const conv = await requireOwn(id, clientUserId)
-  // An assistant-only conversation that closed after 24 h reopens with the
-  // assistant (never handed over, so it never goes to the team by itself).
-  const assistantOnlyClosed = conv.status === 'resolved' && !conv.handed_over_at
-  if (conv.status !== 'assistant' && !assistantOnlyClosed) throw err('Our team has this conversation now; write to them instead', 409)
-  if (assistantOnlyClosed) {
-    await update(id, { status: 'assistant', resolved_at: null, resolved_by: null, resolved_reason: null })
-  }
+  // Closed is final (2026-12-07): a new question starts a new conversation.
+  if (conv.status === 'resolved') throw closedErr('This conversation is closed. Ask your question in a new one.')
+  if (conv.status !== 'assistant') throw err('Our team has this conversation now; write to them instead', 409)
   const out: MessageRow[] = []
   for (const l of lines) {
     const m = await insertMessage({
@@ -411,36 +415,27 @@ export async function handOver(id: string, clientUserId: string): Promise<Conver
   return fresh
 }
 
-/**
- * A client writes to the team (chat or an emailed reply). Reopens a resolved
- * conversation within 7 days; after that it is closed for good.
- */
+/** A client writes to the team (chat or an emailed reply). Never into a closed one. */
 export async function clientMessage(
   id: string, clientUserId: string,
   body: { content: string; attachment_url?: string | null; attachment_stamped?: boolean },
   via: 'chat' | 'email' = 'chat', emailId?: string,
 ): Promise<MessageRow> {
   const conv = await requireOwn(id, clientUserId)
-  if (conv.status === 'assistant' || (conv.status === 'resolved' && !conv.handed_over_at)) {
-    throw err('Ask the assistant, or tap "Talk to our team" first', 409)
-  }
-  if (conv.status === 'resolved' && conv.resolved_at &&
-      Date.now() - new Date(conv.resolved_at).getTime() > REOPEN_DAYS * 86_400_000) {
-    throw err('This conversation is closed. Start a new one from Messages', 409)
-  }
+  if (conv.status === 'resolved') throw closedErr('This conversation is closed. Ask your question in a new one.')
+  if (conv.status === 'assistant') throw err('Ask the assistant, or tap "Talk to our team" first', 409)
   const m = await insertMessage({
     conversation_id: id, author: 'client', author_id: clientUserId,
     content: body.content.slice(0, 4000), attachment_url: body.attachment_url ?? null,
     attachment_stamped: !!body.attachment_stamped, via, ...(emailId ? { email_id: emailId } : {}),
   })
-  const reopened = conv.status === 'resolved'
   const now = new Date().toISOString()
-  await update(id, {
-    status: 'waiting', last_message_at: now, last_client_message_at: now,
-    ...(reopened ? { resolved_at: null, resolved_by: null, resolved_reason: null } : {}),
-  })
+  // Guarded on "not resolved": a message racing a Resolve stays in the
+  // transcript as the last line, but never reopens it.
+  await supabase.from('support_conversations')
+    .update({ status: 'waiting', last_message_at: now, last_client_message_at: now, updated_at: now })
+    .eq('conversation_id', id).neq('status', 'resolved')
   announce(conv, m)
-  if (reopened) await systemLine(conv, 'reopened', 'The client wrote again, so this conversation is open again.')
   const fresh = { ...conv, status: 'waiting' as const }
   await afterHoursNotice(fresh)
   void alertTeam(fresh, body.content || 'Photo', false)
@@ -455,11 +450,8 @@ export async function staffReply(
 ): Promise<MessageRow> {
   const conv = await getConversation(id)
   if (conv.status === 'assistant') throw err('The client is still with the assistant; this conversation was not passed to the team', 409)
-  // Resolved (user 2026-11-29): staff reopen it on purpose first; only a
-  // client message reopens it by itself.
-  if (conv.status === 'resolved') {
-    throw Object.assign(err('This conversation is resolved. Reopen it before replying.', 409), { code: 'resolved' })
-  }
+  // Closed is final (2026-12-07): it is a transcript now.
+  if (conv.status === 'resolved') throw closedErr('This conversation is closed and moved to Transcripts. It can no longer be answered.')
 
   // Owned by a colleague who is still active: take it over first.
   if (conv.assigned_to && conv.assigned_to !== staffId) {
@@ -488,11 +480,12 @@ export async function staffReply(
     content: body.content.slice(0, 4000), attachment_url: body.attachment_url ?? null, attachment_stamped: !!body.attachment_stamped,
   })
   const now = new Date().toISOString()
-  await update(id, {
-    status: 'replied', last_message_at: now, last_staff_message_at: now, last_staff_replier_id: staffId,
+  // Guarded on "not resolved", as the client side: never reopens by a race.
+  await supabase.from('support_conversations').update({
+    status: 'replied', last_message_at: now, last_staff_message_at: now, last_staff_replier_id: staffId, updated_at: now,
     // The first reply makes them the owner (also after the old owner left).
     ...(conv.assigned_to !== staffId ? { assigned_to: staffId, assigned_at: now } : {}),
-  })
+  }).eq('conversation_id', id).neq('status', 'resolved')
   announce(conv, m)
   // The staff member has read everything up to their own reply.
   await supabase.from('support_conversation_reads')
@@ -506,6 +499,7 @@ export async function staffReply(
 /** "Take over": the conversation becomes this staff member's; the old owner is told. */
 export async function takeOver(id: string, staffId: string): Promise<ConversationRow> {
   const conv = await getConversation(id)
+  if (conv.status === 'resolved') throw closedErr('This conversation is closed and moved to Transcripts.')
   if (conv.assigned_to === staffId) return conv
   const now = new Date().toISOString()
   // Guarded on the owner we saw, so two people taking over at once don't both win.
@@ -527,10 +521,8 @@ export async function takeOver(id: string, staffId: string): Promise<Conversatio
   return fresh
 }
 
-/** Staff resolve it, or it resolves itself (scheduler). */
-export async function resolve(
-  id: string, staffId: string | null, autoLine?: string, opts: { line?: string; quiet?: boolean } = {},
-): Promise<ConversationRow> {
+/** Staff resolve it, or it resolves itself (scheduler). Final: it becomes a transcript. */
+export async function resolve(id: string, staffId: string | null, autoLine?: string): Promise<ConversationRow> {
   const conv = await getConversation(id)
   if (conv.status === 'resolved') return conv
   const now = new Date().toISOString()
@@ -540,10 +532,10 @@ export async function resolve(
   if (error) throw error
   if (!data?.length) return getConversation(id)
   const fresh = data[0] as ConversationRow
-  await systemLine(fresh, 'resolved', opts.line ? opts.line : staffId
-    ? `Marked resolved by our team. Write here within ${REOPEN_DAYS} days to open it again.`
-    : autoLine ?? `Closed after ${AUTO_RESOLVE_DAYS} days with no reply. Write here within ${REOPEN_DAYS} days to open it again.`)
-  if (staffId && !opts.quiet) {
+  await systemLine(fresh, 'resolved', staffId
+    ? 'Marked resolved by our team. This conversation is closed; ask a new question any time to start a new one.'
+    : autoLine ?? `Closed after ${AUTO_RESOLVE_DAYS} days with no reply. Ask a new question any time to start a new one.`)
+  if (staffId) {
     logEvent({ user_id: staffId, log_type: 'admin_activity', action: 'support_chat_resolved',
       description: `Resolved client conversation ${conversationRef(fresh.conversation_number)}` })
     void notify([fresh.client_user_id], 'support.chat_resolved', 'Your conversation was resolved',
@@ -551,66 +543,6 @@ export async function resolve(
       () => ({ conversation_id: id, action_url: '/client/dashboard?chat=messages' }))
   }
   return fresh
-}
-
-/**
- * Staff reopen a resolved conversation (user 2026-11-29): the only way staff
- * can write in it again. Any age (the client's 7-day window doesn't bind
- * staff); back to Waiting, so it shows in the queue until someone replies.
- * An assistant-only chat never reached the team, so there is nothing to reopen.
- */
-export async function reopen(id: string, staffId: string): Promise<ConversationRow> {
-  const conv = await getConversation(id)
-  if (conv.status !== 'resolved') return conv
-  if (!conv.handed_over_at) throw err('The assistant handled this conversation alone; there is nothing for the team to reopen', 409)
-  const now = new Date().toISOString()
-  // Guarded: two people pressing Reopen (or a client writing) at once reopen it once.
-  const { data, error } = await supabase.from('support_conversations')
-    .update({ status: 'waiting', resolved_at: null, resolved_by: null, resolved_reason: null, updated_at: now })
-    .eq('conversation_id', id).eq('status', 'resolved').select('*')
-  if (error) throw error
-  if (!data?.length) return getConversation(id)
-  const fresh = data[0] as ConversationRow
-  const name = await push.getDisplayName(staffId)
-  await systemLine(fresh, 'reopened', `Reopened by ${name} from our team.`)
-  logEvent({ user_id: staffId, log_type: 'admin_activity', action: 'support_chat_reopened',
-    description: `${name} reopened client conversation ${conversationRef(fresh.conversation_number)}` })
-  return fresh
-}
-
-/** Staff turn the conversation into a ticket: the ticket carries it, the conversation closes. */
-export async function toTicket(
-  id: string, staffId: string, input: { category: TicketCategory; subject: string; booking_id?: string | null },
-) {
-  const conv = await getConversation(id)
-  if (conv.status === 'assistant') throw err('The client is still with the assistant; this conversation was not passed to the team', 409)
-  if (conv.ticket_id) throw err('This conversation already became a ticket', 409)
-  const messages = await messagesOf(id)
-  const authors  = await authorsOf(messages)
-  const transcript = messages.filter((m) => m.author !== 'system').slice(-20).map((m) => ({
-    from: (m.author === 'client' ? 'client' : 'bot') as 'client' | 'bot',
-    text: m.author === 'staff' ? `${authors[m.author_id ?? '']?.name ?? 'Our team'}: ${m.content}` : m.content || '(photo)',
-  }))
-  const lastClient = messages.filter((m) => m.author === 'client').pop()?.content
-  const ref = conversationRef(conv.conversation_number)
-  const ticket: any = await openTicketFromConversation(staffId, conv.client_id, {
-    category: input.category,
-    subject:  input.subject,
-    message:  `From conversation ${ref}${conv.title ? ` ("${conv.title}")` : ''}. ` +
-              (lastClient ? `Latest from the client: ${lastClient}` : 'See the conversation below.'),
-    booking_id: input.booking_id ?? null,
-    transcript,
-  })
-  await update(id, { ticket_id: ticket.ticket_id })
-  // Close it now (the ticket's own email tells the client; no second notice).
-  await resolve(id, staffId, undefined, {
-    quiet: true,
-    line:  `Continued as ticket ${ticket.reference}. Our team will reply by email, and you can follow it in the Tickets tab. ` +
-           `Write here within ${REOPEN_DAYS} days if you have a new question.`,
-  })
-  logEvent({ user_id: staffId, log_type: 'admin_activity', action: 'support_chat_to_ticket',
-    description: `Turned client conversation ${ref} into ticket ${ticket.reference}` })
-  return ticket
 }
 
 // ── Scheduler: auto-resolve + missed-reply emails ───────────────────────────
@@ -631,7 +563,7 @@ export async function autoResolveQuiet(): Promise<number> {
   if (aiErr) throw aiErr
   for (const c of (ai ?? []) as any[]) {
     await resolve(c.conversation_id, null,
-      `Closed after ${ASSISTANT_CLOSE_HOURS} hours with no new question. Ask here again within ${REOPEN_DAYS} days to carry on.`)
+      `Closed after ${ASSISTANT_CLOSE_HOURS} hours with no new question. Ask a new question any time to start a new one.`)
     n++
   }
 
@@ -731,16 +663,17 @@ export async function emailMissedReplies(): Promise<number> {
   return sent
 }
 
-// ── Email replies (Resend inbound, via ticket-replies.service) ───────────────
+// ── Email replies (Resend inbound, via inbound-email.service) ───────────────
 
 /**
  * An email reply to a conversation email: from the client's account address
- * (DMARC not failing) it is added as their message, marked "via email".
- * Anything else is not added (logged). Returns whether it was recorded.
+ * (DMARC not failing) it is added as their message, marked "via email". On a
+ * closed conversation it starts a follow-up conversation for the team instead
+ * (closed is final, 2026-12-07). Anything else is not added (logged).
  */
 export async function recordEmailReply(p: {
   number: number; senderEmail: string; dmarcFailed: boolean; body: string; emailId: string
-}): Promise<'added' | 'not_client' | 'closed' | 'missing' | 'duplicate'> {
+}): Promise<'added' | 'follow_up' | 'not_client' | 'missing' | 'duplicate'> {
   const { data: conv } = await supabase.from('support_conversations').select('*').eq('conversation_number', p.number).maybeSingle()
   if (!conv) return 'missing'
   const c = conv as ConversationRow
@@ -749,12 +682,36 @@ export async function recordEmailReply(p: {
   const { data: user } = await supabase.from('users').select('email').eq('user_id', c.client_user_id).maybeSingle()
   const clientEmail = String((user as any)?.email ?? '').trim().toLowerCase()
   if (!clientEmail || clientEmail !== p.senderEmail || p.dmarcFailed) return 'not_client'
+  const content = p.body || '(empty email)'
   try {
-    await clientMessage(c.conversation_id, c.client_user_id, { content: p.body || '(empty email)' }, 'email', p.emailId)
-    return 'added'
+    if (c.status !== 'resolved') {
+      await clientMessage(c.conversation_id, c.client_user_id, { content }, 'email', p.emailId)
+      return 'added'
+    }
+    await followUpByEmail(c, content, p.emailId)
+    return 'follow_up'
   } catch (e: any) {
     if (e?.code === '23505') return 'duplicate'
-    if (e?.statusCode === 409) return 'closed'
+    // Closed between the read and the write: follow up instead.
+    if (e?.code === 'closed') { await followUpByEmail(c, content, p.emailId); return 'follow_up' }
     throw e
   }
+}
+
+/** The client answered a closed conversation's email: a new one goes straight to the team. */
+async function followUpByEmail(prev: ConversationRow, content: string, emailId: string): Promise<void> {
+  const now = new Date().toISOString()
+  const { data, error } = await supabase.from('support_conversations').insert({
+    client_id: prev.client_id, client_user_id: prev.client_user_id,
+    title: `Follow-up: ${prev.title || conversationRef(prev.conversation_number)}`.slice(0, 150),
+    status: 'waiting', handed_over_at: now, follows_id: prev.conversation_id,
+  }).select('*').single()
+  if (error) throw error
+  const fresh = data as ConversationRow
+  announce(fresh, null)
+  await systemLine(fresh, 'follow_up',
+    `The client answered the email of ${conversationRef(prev.conversation_number)}, which was already closed, so this new conversation was started for our team.`)
+  await clientMessage(fresh.conversation_id, fresh.client_user_id, { content }, 'email', emailId)
+  logEvent({ user_id: prev.client_user_id, log_type: 'user_activity', action: 'support_chat_follow_up',
+    description: `Client answered closed conversation ${conversationRef(prev.conversation_number)} by email; follow-up ${conversationRef(fresh.conversation_number)} started` })
 }

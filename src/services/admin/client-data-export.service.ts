@@ -27,7 +27,7 @@ import { findClientVisibleForBooking } from '../../models/admin/documents.model.
  * delivered as CSV. CSV opens in Excel and Google Sheets with no library.
  *
  * What goes in: only what the client already saw: their account, bookings,
- * drop-offs, cargo, stop times, support tickets and chats, messages, and the
+ * drop-offs, cargo, stop times, support conversations, messages, and the
  * delivery documents/photos the client view shows (CLIENT_VISIBLE_DOCUMENT_TYPES).
  * Never staff notes, geofence override reasons, internal records or staff names
  * in Chat Support ("8338 team").
@@ -246,19 +246,6 @@ async function collect(c: ClientRow): Promise<Collected> {
      WHERE b.client_id = $1
      ORDER BY b.schedule_date, b.created_at, m.at`, p1)
 
-  const tickets = await q(`
-    SELECT t.ticket_number, t.subject, t.category, b.reference_number AS ref, t.status, t.message,
-           ${tz('t.created_at')} AS created_at, ${tz('t.resolved_at')} AS resolved_at, t.resolution_note
-      FROM support_tickets t LEFT JOIN bookings b ON b.booking_id = t.booking_id
-     WHERE t.client_id = $1 ORDER BY t.created_at`, p1)
-
-  const ticketReplies = await q(`
-    SELECT t.ticket_number,
-           CASE r.direction WHEN 'client' THEN 'You' WHEN 'staff' THEN '8338 team' ELSE 'Other' END AS who,
-           r.from_name, r.body_text, ${tz('r.received_at')} AS received_at
-      FROM support_ticket_replies r JOIN support_tickets t ON t.ticket_id = r.ticket_id
-     WHERE t.client_id = $1 ORDER BY t.ticket_number, r.received_at`, p1)
-
   const chatSupport = await q(`
     SELECT sc.conversation_number, sc.title,
            CASE m.author WHEN 'client' THEN 'You' WHEN 'assistant' THEN 'Assistant'
@@ -330,12 +317,6 @@ async function collect(c: ClientRow): Promise<Collected> {
     { name: 'documents.csv',
       headers: ['Booking', 'Type', 'Detail', 'Uploaded', 'File in this zip'],
       rows: documents },
-    { name: 'support_tickets.csv',
-      headers: ['Ticket no.', 'Subject', 'Category', 'Booking', 'Status', 'Message', 'Opened', 'Resolved', 'Resolution'],
-      rows: tickets.map((r) => [r.ticket_number, r.subject, label(r.category), r.ref, label(r.status), r.message, r.created_at, r.resolved_at, r.resolution_note]) },
-    { name: 'support_ticket_replies.csv',
-      headers: ['Ticket no.', 'From', 'Name', 'Message', 'Received'],
-      rows: rowsOf(ticketReplies, ['ticket_number', 'who', 'from_name', 'body_text', 'received_at']) },
     { name: 'chat_support.csv',
       headers: ['Chat no.', 'Title', 'From', 'Message', 'Picture in this zip', 'Sent'],
       rows: rowsOf(withFile(chatSupport, 'files/chat_support'), ['conversation_number', 'title', 'who', 'content', 'file', 'sent_at']) },

@@ -321,13 +321,13 @@ function copyFor(
       return {
         title: 'Your delivery could not be completed',
         body:  `None of the drop-offs on booking ${label} could be delivered${reason ? ` (${reason})` : ''}. ` +
-               'We opened a support ticket for you and will contact you about what happens next.',
+               'Our team will contact you about what happens next (redelivery, return of the goods or a claim).',
       }
     case 'delivery_failed_staff':
       return {
         title: 'Booking failed',
         body:  `No drop-off on booking ${label} was delivered${reason ? `: ${reason}` : ' (the driver marked every drop-off failed)'}. ` +
-               'The booking ended Failed and a support ticket was opened for the client.',
+               'The booking ended Failed. Contact the client about redelivery, return of the goods or a claim.',
       }
     case 'delivery_issue_resolved':
       return {

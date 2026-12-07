@@ -7,30 +7,34 @@ import { validate } from '../middlewares/validate.middleware.js'
 import { requireModule } from '../middlewares/moduleAccess.middleware.js'
 import { pageQuery, paginate, searchQuery, matchesWords } from '../lib/paginate.js'
 import * as Chat from '../services/support/conversation.service.js'
-import { TICKET_CATEGORIES } from '../services/support/support.service.js'
 import { messageBodyColumns } from '../services/messaging/photo.service.js'
 import { PHOTO_PLACEHOLDER } from '../schema/messaging/messaging.schema.js'
 
 /**
  * Client support conversations: the help assistant, our team and email in one
- * thread (2026-11-22). Mounted under /support next to tickets.
+ * thread (2026-11-22). Mounted under /support. The only support channel since
+ * tickets were removed (2026-12-07); a resolved conversation is final and is a
+ * read-only transcript.
  *
  *   client  GET   /conversations              their list
- *           POST  /conversations              start one (first question)
+ *           POST  /conversations              start one (first question; follows_id
+ *                                             = the closed one they asked again from)
  *           GET   /conversations/:id          one, with messages
  *           POST  /conversations/:id/lines    the assistant part (question + answer shown)
  *           POST  /conversations/:id/handover "Talk to our team"
  *           POST  /conversations/:id/messages write to the team
  *           PATCH /conversations/:id/read
- *   staff   GET   /inbox?status=waiting|replied|resolved|all  (paged)
+ *   staff   GET   /inbox?status=…  (paged)
+ *                   Conversations tab: waiting | mine | replied | open
+ *                   Transcripts tab:   resolved (reached the team) | assistant_closed | closed
  *           GET   /inbox/:id
  *           POST  /inbox/:id/messages         reply
  *           PATCH /inbox/:id/read
- *           POST  /inbox/:id/resolve
- *           POST  /inbox/:id/ticket           turn into a ticket (the conversation closes)
+ *           POST  /inbox/:id/take-over
+ *           POST  /inbox/:id/resolve          final: it moves to Transcripts
  *
- * Staff = Company Administrator + Operations Manager, gated by the Tickets
- * module (its Read Only tier blocks replies, resolving and tickets).
+ * Staff = Company Administrator + Operations Manager, gated by the Support
+ * module (key support-tickets; its Read Only tier blocks replies and resolving).
  */
 
 const router = Router()
@@ -52,13 +56,10 @@ const staffReplySchema = z.object({
   force:                z.boolean().optional(),
 }).refine((v) => v.content.length > 0 || !!v.attachment_url, { message: 'Type a message or add a photo', path: ['content'] })
 
-const toTicketSchema = z.object({
-  category:   z.enum(TICKET_CATEGORIES),
-  subject:    z.string().trim().min(3, 'Add a short subject').max(150),
-  booking_id: z.string().uuid().nullable().optional(),
+const startSchema = z.object({
+  title:      z.string().trim().max(150).optional().default(''),
+  follows_id: z.string().uuid().nullable().optional(),
 }).strict()
-
-const startSchema = z.object({ title: z.string().trim().max(150).optional().default('') }).strict()
 
 const linesSchema = z.object({
   lines: z.array(z.object({
@@ -98,7 +99,7 @@ router.get('/conversations', isClient, async (req: Request, res: Response) => {
 })
 
 router.post('/conversations', isClient, attachClientScope, validate(startSchema), async (req: Request, res: Response) => {
-  try { res.status(201).json({ status: 'success', data: await Chat.create(req.clientId!, req.user!.sub, req.body.title) }) }
+  try { res.status(201).json({ status: 'success', data: await Chat.create(req.clientId!, req.user!.sub, req.body.title, req.body.follows_id ?? null) }) }
   catch (err) { fail(res, err) }
 })
 
@@ -134,33 +135,37 @@ router.patch('/conversations/:id/read', isClient, async (req: Request, res: Resp
 
 // ── Staff inbox ──────────────────────────────────────────────────────────────
 
+const INBOX_VIEWS = ['waiting', 'mine', 'replied', 'open', 'resolved', 'assistant_closed', 'closed'] as const
+type InboxView = typeof INBOX_VIEWS[number]
+
 router.get('/inbox', isSupportDesk, requireModule('support-tickets'), async (req: Request, res: Response) => {
   try {
-    const raw    = String(req.query.status ?? 'waiting')
-    const status = ['waiting', 'replied', 'resolved', 'all', 'mine'].includes(raw) ? raw : 'waiting'
-    const me     = req.user!.sub
-    const all    = await Chat.listForStaff(me)
-    // Mine = open conversations I own (waiting or replied).
-    const isMine = (c: any) => c.assigned_to === me && (c.status === 'waiting' || c.status === 'replied')
-    // Waiting / Replied / Resolved hold what reached the team; "All" also has
-    // the conversations the assistant handled alone.
-    const counts = {
-      waiting:  all.filter((c: any) => c.status === 'waiting').length,
-      replied:  all.filter((c: any) => c.status === 'replied').length,
-      // Resolved = closed after reaching the team (assistant-only ones show under All).
-      resolved: all.filter((c: any) => c.status === 'resolved' && c.handed_over_at).length,
-      all:      all.length,
-      mine:     all.filter(isMine).length,
+    const raw  = String(req.query.status ?? 'waiting')
+    const view = ((INBOX_VIEWS as readonly string[]).includes(raw) ? raw : 'waiting') as InboxView
+    const me   = req.user!.sub
+    const all  = await Chat.listForStaff(me)
+    const closed = (c: any) => c.status === 'resolved'
+    // Conversations tab (open): Waiting / Mine (open ones I own) / Team replied /
+    // All open (also chats still with the assistant). Transcripts tab (closed,
+    // final): Resolved = reached the team; Assistant only; All closed.
+    const match: Record<InboxView, (c: any) => boolean> = {
+      waiting:          (c) => c.status === 'waiting',
+      mine:             (c) => c.assigned_to === me && (c.status === 'waiting' || c.status === 'replied'),
+      replied:          (c) => c.status === 'replied',
+      open:             (c) => !closed(c),
+      resolved:         (c) => closed(c) && !!c.handed_over_at,
+      assistant_closed: (c) => closed(c) && !c.handed_over_at,
+      closed,
     }
+    const counts = Object.fromEntries(INBOX_VIEWS.map((v) => [v, all.filter(match[v]).length])) as Record<InboxView, number>
     const q = searchQuery(req)
     const oldestFirst = req.query.sort === 'asc'
+    // Transcripts sort by when they closed; open ones by the latest message.
+    const at = (c: any) => String(closed(c) ? c.resolved_at ?? c.last_message_at : c.last_message_at)
     const rows = all
-      .filter((c: any) => (status === 'all' || (status === 'mine' ? isMine(c)
-        : status === 'resolved' ? c.status === 'resolved' && !!c.handed_over_at : c.status === status)) &&
+      .filter((c: any) => match[view](c) &&
         matchesWords(q, [c.reference, c.company_name, c.client_name, c.title, c.last_message?.content]))
-      .sort((a: any, b: any) => (oldestFirst
-        ? String(a.last_message_at).localeCompare(String(b.last_message_at))
-        : String(b.last_message_at).localeCompare(String(a.last_message_at))))
+      .sort((a: any, b: any) => (oldestFirst ? at(a).localeCompare(at(b)) : at(b).localeCompare(at(a))))
     const paging = pageQuery(req)
     if (!paging) return res.status(200).json({ status: 'success', data: rows, meta: { counts } })
     const { data, meta } = paginate(rows, paging)
@@ -198,19 +203,6 @@ router.patch('/inbox/:id/read', isSupportDesk, async (req: Request, res: Respons
 router.post('/inbox/:id/resolve', isSupportDesk, requireModule('support-tickets'), async (req: Request, res: Response) => {
   const id = idOf(req, res); if (!id) return
   try { res.status(200).json({ status: 'success', data: await Chat.resolve(id, req.user!.sub) }) }
-  catch (err) { fail(res, err) }
-})
-
-// Reopening is an edit: a Read Only Tickets tier cannot.
-router.post('/inbox/:id/reopen', isSupportDesk, requireModule('support-tickets'), async (req: Request, res: Response) => {
-  const id = idOf(req, res); if (!id) return
-  try { res.status(200).json({ status: 'success', data: await Chat.reopen(id, req.user!.sub) }) }
-  catch (err) { fail(res, err) }
-})
-
-router.post('/inbox/:id/ticket', isSupportDesk, requireModule('support-tickets'), validate(toTicketSchema), async (req: Request, res: Response) => {
-  const id = idOf(req, res); if (!id) return
-  try { res.status(201).json({ status: 'success', data: await Chat.toTicket(id, req.user!.sub, req.body) }) }
   catch (err) { fail(res, err) }
 })
 

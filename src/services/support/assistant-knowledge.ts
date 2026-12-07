@@ -25,7 +25,7 @@ export interface KnowledgePassage {
   answer:   string
   /**
    * Who may be answered from it. Unset = everyone. 'client' = signed-in
-   * clients only (their account, tickets, contract); 'public' = visitors on
+   * clients only (their account, conversations, contract); 'public' = visitors on
    * the landing page only (becoming a client).
    */
   audience?: 'client' | 'public'
@@ -181,8 +181,7 @@ export const ASSISTANT_KNOWLEDGE: KnowledgePassage[] = [
     answer:
       'Through the bell at the top of the portal (approval, rejection, delivery finished and more) and by email ' +
       'for the important steps, like a finished delivery that needs your confirmation. When you talk to our team ' +
-      'in the help assistant, their replies show in Messages, and by email if you are away. Support tickets are ' +
-      'answered by email.',
+      'in the help assistant, their replies show in Messages, and by email if you are away.',
   },
   {
     id: 'password',
@@ -422,8 +421,8 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
   // ── After delivery ────────────────────────────────────────────────────────
   P('ops-failed', 'What does Failed mean on my booking?',
     'Failed means none of the drop-offs could be delivered (for example the goods were refused, or there was an ' +
-    'accident or theft). It is a final status. Our team automatically opens a support ticket for you about it, ' +
-    'and you are notified.'),
+    'accident or theft). It is a final status. You are notified, and our team contacts you about what happens ' +
+    'next (redelivery, return of the goods or a claim).'),
   P('ops-partly-failed', 'What does Partly Failed mean?',
     'Partly Failed is shown under Delivered or Completed when part of the goods could not be delivered: one ' +
     'drop-off could not be, or, when the goods for a drop-off came in more than one trip, one of those trips ' +
@@ -456,23 +455,18 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'Yes. When your contract ends and the 7 days of read-only access have passed, so sign-in closes, we ' +
     'automatically email your account\'s address a download link. It gives you a zip file with spreadsheets ' +
     '(CSV, which open in Excel or Google Sheets) of your account details, bookings, drop-offs, cargo, stop times, ' +
-    'support tickets and messages, plus the delivery documents and proof photos you could see in the portal. ' +
+    'support conversations and messages, plus the delivery documents and proof photos you could see in the portal. ' +
     'The link works for 30 days without signing in; after that the copy is deleted. Keep the link private, ' +
     'because anyone who has it can download the file. If the link expired or the email did not arrive, contact ' +
     'us and we will send a new one. If you renew before sign-in closes, no copy is sent, because you can still ' +
     'see everything in the portal.', 'client'),
-  P('ops-tickets', 'How do support tickets work?',
-    'A ticket is for something that needs a formal record, like a complaint, a claim or damaged goods; for a ' +
-    'quick question, ask in the help assistant and tap "Talk to our team" instead. To submit a ticket, open the ' +
-    'help assistant, go to the Tickets tab at the bottom and tap "Submit a ticket": choose a topic, the booking if ' +
-    'it is about one, a subject and what happened. You can have up to 5 open tickets. Our team can also open a ' +
-    'ticket for you, or turn your conversation into one (the conversation then closes with the ticket number and ' +
-    'everything you wrote goes with it), and we open one ourselves when a delivery fails. You get an email about ' +
-    'each ticket; reply to ' +
-    'that email to add details. Our team answers by email and you can follow your tickets in the Tickets tab. If a ' +
-    'ticket was marked resolved but the problem is not fixed, reply to its email from the address on your account: ' +
-    'the ticket opens again and our team is told. Our team does not write on a resolved ticket without opening ' +
-    'it again first, so a new message from us always comes with the ticket open.', 'client'),
+  P('ops-tickets', 'Can I open a support ticket, a complaint or a claim?',
+    'There are no support tickets. Everything goes through a conversation with our team, including complaints, ' +
+    'claims and damaged goods: open the help assistant, ask your question and tap "Talk to our team" (see "Can I ' +
+    'message the driver or the office?"). Say which booking it is about and what happened; you can add photos. ' +
+    'Once our team marks it resolved, the conversation is closed for good and kept as a record. If something is ' +
+    'still wrong, ask a new question and a new conversation starts, linked to the closed one so our team sees ' +
+    'what was said before. When a delivery ends Failed, our team contacts you about what happens next.', 'client'),
   P('ops-messages', 'Can I message the driver or the office?',
     'Yes, the office. Ask your question in the help assistant; if it cannot help, or you want a person, tap ' +
     '"Talk to our team". The same conversation goes to our Operations Managers and Company Administrators: anyone ' +
@@ -482,8 +476,10 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'hours gets an automatic note and is answered when we are back. For a problem with a delivery on the road ' +
     'right now, call us. If you do not answer our reply, we send a reminder after 3 days and the conversation ' +
     'closes after 7 days; our team can also mark it resolved. A conversation only with the assistant closes after ' +
-    '24 hours without a new question. Writing in a closed conversation within 7 days opens it again; after that ' +
-    'start a new one. Our team can also open a resolved conversation again when they need to follow up. Messages are ' +
+    '24 hours without a new question. A closed conversation is final: nobody can write in it again, and you can ' +
+    'still read it under Messages. To carry on, tap "Ask a new question" in it, and a new conversation starts, ' +
+    'linked to the closed one. Replying to the email of a closed conversation also starts a new one for our ' +
+    'team. Messages are ' +
     'for questions; changes to a booking are made in Booking. Clients cannot message drivers. Older one-to-one ' +
     'messages from a staff member are under Earlier messages and are read-only.', 'client'),
 ]

@@ -23,7 +23,7 @@ import { ASSISTANT_KNOWLEDGE, BUSINESS_KNOWLEDGE } from './assistant-knowledge.j
  *      base, a link, an email address or a phone number, or one that is too
  *      long, is thrown away and treated as "not in the knowledge".
  * Anything that fails (no key, Google down, quota, a blocked reply) comes back
- * as 'unavailable' and the web falls back to its keyword answers + a ticket.
+ * as 'unavailable' and the web falls back to its keyword answers + "Talk to our team".
  *
  * Nothing about the client (name, email, company, bookings) is sent to Google:
  * only the question and up to three earlier questions from the same chat.
@@ -63,7 +63,7 @@ function buildPrompt(audience: AssistantAudience) {
 You may ONLY use the KNOWLEDGE passages below. They are the complete truth you know.
 
 Decide one status:
-- "off_topic": the question is not about 8338 Logistics: the company, its services and how it operates (vehicles, drivers, safety, schedules, what happens on the road), becoming a client, or using the 8338 portal (bookings, tracking, deliveries, proof and documents, notifications, tickets, the client's account and contract). Examples of off topic: general knowledge, weather, news, coding, maths, writing text, other companies, personal advice, small talk beyond a greeting.
+- "off_topic": the question is not about 8338 Logistics: the company, its services and how it operates (vehicles, drivers, safety, schedules, what happens on the road), becoming a client, or using the 8338 portal (bookings, tracking, deliveries, proof and documents, notifications, support conversations, the client's account and contract). Examples of off topic: general knowledge, weather, news, coding, maths, writing text, other companies, personal advice, small talk beyond a greeting.
 - "not_in_knowledge": it is about 8338 or the portal, but the passages do not clearly answer it. Never guess. Never use outside knowledge. Never invent prices, dates, times, limits, rules, names, phone numbers, email addresses or links.
 - "answered": the passages answer it.
 

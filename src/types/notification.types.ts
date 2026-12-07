@@ -88,13 +88,6 @@ export type NotificationType =
   | 'auth.password_reset_requested'   // user is locked out / forgot -> the owning admin group
   | 'it_admin.handover'              // IT Administrator stand-in named / took over (2026-11-06)
   | 'auth.password_reset_completed'   // user set a new password -> the admin who sent the link
-  // Client support tickets. Carry `ticket_id` + `reference_number` in `data`;
-  // `booking_id` stays null even when the ticket names a booking.
-  | 'support.ticket_opened'           // client opened a ticket -> Company Administrators + Operations Managers
-  | 'support.ticket_replied'          // client replied by email -> Company Administrators + Operations Managers
-  | 'support.ticket_reopened'         // client replied to a resolved ticket -> same
-  | 'support.ticket_resolved'         // staff resolved it -> the client
-  | 'support.ticket_logged'           // staff opened a ticket for a client -> that client
   // Client support conversations (assistant + team + email, 2026-11-22).
   // Carry `conversation_id` + `action_url`.
   | 'support.chat_waiting'            // handed to the team / client wrote -> last replier, else every Ops Manager + Company Administrator

@@ -200,7 +200,7 @@ app.use('/api/messaging', messagingRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/user-guide', userGuideRoutes);
 
-// Client support tickets from the web FAQ chatbot; resolved by email.
+// Client support: the help assistant + conversations with our team (tickets removed 2026-12-07).
 app.use('/api/support', supportRoutes);
 app.use('/api/support', supportChatRoutes);
 

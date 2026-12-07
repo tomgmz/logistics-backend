@@ -146,7 +146,7 @@ const SERVICES: { key: string; label: string; description: string; filter: (q: a
   {
     key:         'email',
     label:       'Email (Resend)',
-    description: 'One-time codes, password resets, welcome and enrolment emails, and recording replies to support tickets.',
+    description: 'One-time codes, password resets, welcome and enrolment emails, and recording emailed answers to support conversations.',
     // A recipient's server refusing one email (email.delivery; brevo.delivery
     // before Resend) is about that address, not the provider being down; those
     // rows stay in System Logs only.
@@ -535,7 +535,7 @@ async function traffic(now: number): Promise<TrafficSection> {
 
 /** What each provider is called by the people who use it. */
 const PLAIN_SERVICE: Record<string, { name: string; what: string; noun: string }> = {
-  'email':       { name: 'Emails',               what: 'Sign-in codes, password resets, reminders and replies to support tickets.', noun: 'email' },
+  'email':       { name: 'Emails',               what: 'Sign-in codes, password resets, reminders and answers to support conversations.', noun: 'email' },
   'storage':     { name: 'Photos and documents', what: 'Saving and opening proof photos, licenses and documents.',                  noun: 'file' },
   'google-maps': { name: 'Maps and directions',  what: 'Routes, arrival times and the maps drivers and staff see.',                 noun: 'map request' },
   'push':        { name: 'Phone notifications',  what: "Alerts that pop up on drivers' and staff phones and browsers.",           noun: 'notification' },

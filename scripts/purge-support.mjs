@@ -1,6 +1,7 @@
 /**
- * Deletes everything in the Support module (tickets, replies, chat
- * conversations, messages, read markers). Ticket numbers carry on (never reused: email replies match tickets by number).
+ * Deletes everything in the Support module (conversations, messages, read
+ * markers; tickets were removed 2026-12-07). Conversation numbers carry on
+ * (never reused: email replies match conversations by the CHT- number).
  * Saves a JSON snapshot to backups/ first. User request 2026-12-06.
  *
  *   node scripts/purge-support.mjs        # dry run: counts only
@@ -12,7 +13,7 @@ import 'dotenv/config'
 import fs from 'node:fs'
 import pg from 'pg'
 
-const TABLES = ['support_conversation_reads', 'support_messages', 'support_conversations', 'support_ticket_replies', 'support_tickets']
+const TABLES = ['support_conversation_reads', 'support_messages', 'support_conversations']
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
 await db.connect()
 const snapshot = {}
