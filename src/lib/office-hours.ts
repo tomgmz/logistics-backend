@@ -33,9 +33,5 @@ export function lastClosing(now = new Date()): Date {
   return new Date(now.getTime() - 7 * 24 * 3600_000)
 }
 
-/** The office phone, as on the landing page and in the assistant's knowledge. */
-export const OFFICE_PHONE = '+63 9685 536 8975'
-
 export const AFTER_HOURS_TEXT =
-  'Our team is in Monday to Saturday, 8 AM to 5 PM, and will reply here when we are back. ' +
-  `For a problem with a delivery on the road right now, call us at ${OFFICE_PHONE}.`
+  'Our team is available from Monday to Saturday, 8 AM to 5 PM, and will reply here when we are back.'
