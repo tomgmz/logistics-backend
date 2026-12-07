@@ -342,7 +342,9 @@ export const BUSINESS_KNOWLEDGE: KnowledgePassage[] = [
     'sometimes a vendor-supplied vehicle and driver from a partner is used.'),
   P('ops-vehicle-safety', 'How do you make sure the truck is safe?',
     'A vehicle can only be assigned after it passes a BLOWBAGETS safety inspection, and it is inspected again ' +
-    'after every delivery before its next job. The last check, Self, is the driver’s own: before setting off, ' +
+    'after every delivery before its next job. Our Fleet Manager takes a photo of every item checked (battery, ' +
+    'lights, oil, water, brakes, air, gas, engine, tires), each stamped with the date, time and plate number, so ' +
+    'every inspection has proof on record. The last check, Self, is the driver’s own: before setting off, ' +
     'the driver confirms in the app that they are rested, well, sober and carrying their license, and a driver ' +
     'who is not fit to drive cannot start the delivery (our team arranges another driver). A vehicle with an overdue service, an expired registration, or one ' +
     'under maintenance cannot be assigned. Before each delivery our team re-checks the vehicle the day before and ' +

@@ -7,12 +7,20 @@ import type { BlowbagetsItems } from '../../types/client/booking.types.js'
  * operations may pick that vehicle.
  */
 
+/** One item's proof photo: `url` is the stored file reference. */
+export interface InspectionPhoto {
+  item: keyof BlowbagetsItems
+  url:  string
+}
+
 export interface TruckInspection {
   inspection_id: string
   truck_id:      string
   items:         BlowbagetsItems
   passed:        boolean
   notes:         string | null
+  /** One stamped photo per vehicle item; null on inspections before 2026-12-08. */
+  photos:        InspectionPhoto[] | null
   inspected_by:  string | null
   inspected_at:  string
   created_at:    string
@@ -26,6 +34,7 @@ const SELECT = `
   items,
   passed,
   notes,
+  photos,
   inspected_by,
   inspected_at,
   created_at,
@@ -37,6 +46,7 @@ export async function create(input: {
   items:        BlowbagetsItems
   passed:       boolean
   notes?:       string | null
+  photos:       InspectionPhoto[]
   inspected_by: string | null
 }): Promise<TruckInspection> {
   const { data, error } = await supabase
@@ -46,6 +56,7 @@ export async function create(input: {
       items:        input.items,
       passed:       input.passed,
       notes:        input.notes ?? null,
+      photos:       input.photos,
       inspected_by: input.inspected_by,
       inspected_at: new Date().toISOString(),
     })

@@ -8,7 +8,7 @@ import { requirePassword }            from '../middlewares/step-up.middleware.js
 import { createAdminSchema, updateAdminSchema }                       from '../schema/admin/admin.schema.js'
 import { createClientSchema, updateClientSchema }                     from '../schema/admin/client.schema.js'
 import { createDriverSchema, updateDriverSchema }                     from '../schema/admin/driver.schema.js'
-import { createTruckSchema, updateTruckSchema, recordTruckInspectionSchema, recordOdometerSchema, recordServiceSchema } from '../schema/admin/truck.schema.js'
+import { createTruckSchema, updateTruckSchema, recordTruckInspectionSchema, inspectionPhotoSchema, recordOdometerSchema, recordServiceSchema } from '../schema/admin/truck.schema.js'
 import { createTruckModelSchema, updateTruckModelSchema }             from '../schema/admin/truck-model.schema.js'
 import { createGeneralManagerSchema, updateGeneralManagerSchema }     from '../schema/admin/general_manager.schema.js'
 import { createFleetAdminSchema, updateFleetAdminSchema }             from '../schema/admin/admin_roles.schema.js'
@@ -291,6 +291,8 @@ router.get('/trucks/:id',    authenticate, isFleetRead, TruckController.getTruck
 // assignment UI can show readiness.
 router.get('/trucks/:id/inspections',  authenticate, isFleetRead, TruckController.getTruckInspections)
 router.post('/trucks/:id/inspections', authenticate, isFleet, lockGuard('truck', fromParam('id')), validate(recordTruckInspectionSchema), TruckController.recordTruckInspection)
+// One item's proof photo for the inspection above, uploaded as it is taken (2026-12-07).
+router.post('/trucks/:id/inspection-photo', authenticate, isFleet, lockGuard('truck', fromParam('id')), uploadSingle, validate(inspectionPhotoSchema), TruckController.uploadInspectionPhoto)
 // Odometer and routine service. The before-delivery reading rides on the
 // inspection above; this is the after-delivery one, once the driver has
 // stamped the vehicle back in the lot.

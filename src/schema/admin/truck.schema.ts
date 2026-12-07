@@ -83,6 +83,20 @@ export const recordTruckInspectionSchema = z.object({
     self:    z.boolean().optional(),
   }),
   notes: z.string().max(500).optional().nullable(),
+  // One stamped proof photo per vehicle item (2026-12-07), each uploaded first
+  // through POST /trucks/:id/inspection-photo. The service checks that all nine
+  // are there, belong to this vehicle and are nine different pictures.
+  photos: z.array(z.object({
+    item: z.enum(['battery', 'lights', 'oil', 'water', 'brakes', 'air', 'gas', 'engine', 'tires']),
+    url:  z.string().min(1),
+  })).max(9, 'One photo per item'),
+})
+
+/** The item a BLOWBAGETS photo is for (multipart field next to `image`). */
+export const inspectionPhotoSchema = z.object({
+  item: z.enum(['battery', 'lights', 'oil', 'water', 'brakes', 'air', 'gas', 'engine', 'tires'], {
+    error: 'Choose which BLOWBAGETS item this photo is for.',
+  }),
 })
 
 /**

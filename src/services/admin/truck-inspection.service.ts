@@ -6,6 +6,11 @@ import { liveBookingForTruck } from '../../lib/driver-reservation.js'
 import { BookingModel } from '../../models/client/booking.model.js'
 import { notifyStage } from '../notification/notification.service.js'
 import { openHeldReportsForTruck, type HeldReportSummary } from '../driver/report.service.js'
+import { supabase } from '../../lib/supabase.js'
+import { badRequest, notFound } from '../../lib/http-error.js'
+import { putFile, fileSha256, isFileRef, keyOf } from '../../lib/storage.js'
+import { stampProofPhoto } from '../../lib/proof-stamp.js'
+import { logSystemThrottled } from '../../lib/log-system.js'
 
 // The ten items of the BLOWBAGETS mnemonic. Battery and Brakes both start with
 // B, so the keys — not the letters — are the stable identifiers.
@@ -18,9 +23,118 @@ export const BLOWBAGETS_KEYS: (keyof BlowbagetsItems)[] = [
   'battery', 'lights', 'oil', 'water', 'brakes', 'air', 'gas', 'engine', 'tires',
 ]
 
+const ITEM_LABELS: Record<string, string> = {
+  battery: 'Battery', lights: 'Lights', oil: 'Oil', water: 'Water', brakes: 'Brakes',
+  air: 'Air', gas: 'Gas', engine: 'Engine', tires: 'Tires',
+}
+
 export interface RecordInspectionInput {
-  items:  BlowbagetsItems
-  notes?: string | null
+  items:   BlowbagetsItems
+  notes?:  string | null
+  /** One proof photo per vehicle item, each uploaded first through uploadInspectionPhoto. */
+  photos?: InspectionModel.InspectionPhoto[]
+}
+
+/**
+ * Every item's photo is stored under its vehicle, so a photo uploaded for one
+ * truck can't be sent with another truck's inspection.
+ */
+function photoFolder(truckId: string): string {
+  return `truck_inspections/${truckId}`
+}
+
+async function inspectorName(userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null
+  const { data } = await supabase.from('users').select('first_name, last_name').eq('user_id', userId).maybeSingle()
+  const name = data ? `${data.first_name ?? ''} ${data.last_name ?? ''}`.trim() : ''
+  return name || null
+}
+
+/**
+ * One BLOWBAGETS item's proof photo (user 2026-12-07: a photo per letter, Self
+ * excepted). The time, plate, item and inspector are burned into the picture on
+ * the server, as with the drivers' proof photos, so the record can't be edited
+ * on the phone or passed off as another day's. A stamp that fails to render
+ * stores the original: the inspection decides whether the vehicle can work, and
+ * losing it over a drawing error is worse than a plain picture.
+ */
+export async function uploadInspectionPhoto(
+  truckId: string,
+  item: string,
+  file: { buffer: Buffer; mimetype: string },
+  actorId?: string | null,
+): Promise<{ url: string; stamped: boolean }> {
+  if (!(BLOWBAGETS_KEYS as string[]).includes(item)) throw badRequest('Choose which BLOWBAGETS item this photo is for.')
+  const truck = await TruckModel.findById(truckId)
+  if (!truck) throw notFound('Truck not found')
+
+  let buffer  = file.buffer
+  let stamped = false
+  try {
+    buffer = await stampProofPhoto(file.buffer, {
+      takenAt:    new Date(),
+      plate:      truck.plate_number,
+      stopLabel:  `BLOWBAGETS · ${ITEM_LABELS[item].toUpperCase()}`,
+      driverName: await inspectorName(actorId),
+      nameLabel:  'Inspected by',
+    })
+    stamped = true
+  } catch (err) {
+    console.error('[inspection-photo] stamping failed, storing the original', err)
+    logSystemThrottled('inspection-photo.render', 60_000, {
+      log_level:  'error',
+      event_type: 'server_error',
+      source:     'inspection-photo.render',
+      message:    `Inspection photo stamp failed; original stored unstamped: ${(err as Error)?.message ?? String(err)}`,
+    })
+  }
+
+  const ext = stamped ? 'jpg' : (file.mimetype.split('/')[1] ?? 'jpg').replace('jpeg', 'jpg')
+  const result = await putFile(buffer, { folder: photoFolder(truckId), ext })
+  return { url: result.ref, stamped }
+}
+
+/**
+ * The inspection's photos, checked: exactly one per vehicle item, each one
+ * uploaded for THIS vehicle, and no picture used for two items (compared by
+ * content, so re-uploading the same file under a new name is caught too).
+ */
+async function checkedPhotos(
+  truckId: string,
+  photos: InspectionModel.InspectionPhoto[] | undefined,
+): Promise<InspectionModel.InspectionPhoto[]> {
+  const byItem = new Map<string, string>()
+  for (const p of photos ?? []) {
+    if (!(BLOWBAGETS_KEYS as string[]).includes(p.item)) continue
+    if (byItem.has(p.item)) throw badRequest(`${ITEM_LABELS[p.item]} has more than one photo. Keep one.`)
+    byItem.set(p.item, p.url)
+  }
+
+  const missing = BLOWBAGETS_KEYS.filter((key) => !byItem.has(key))
+  if (missing.length > 0) {
+    throw badRequest(`Add a photo for every item. Missing: ${missing.map((k) => ITEM_LABELS[k]).join(', ')}.`)
+  }
+
+  const prefix = `${photoFolder(truckId)}/`
+  for (const [item, url] of byItem) {
+    if (!isFileRef(url) || !keyOf(url).startsWith(prefix)) {
+      throw badRequest(`The ${ITEM_LABELS[item]} photo was not taken for this vehicle. Take it again.`)
+    }
+  }
+
+  const hashes = await Promise.all([...byItem].map(async ([item, url]) => ({ item, hash: await fileSha256(url) })))
+  const unreadable = hashes.filter((h) => !h.hash)
+  if (unreadable.length > 0) {
+    throw badRequest(`The ${unreadable.map((h) => ITEM_LABELS[h.item]).join(', ')} photo could not be found. Take it again.`)
+  }
+  const seen = new Map<string, string>()
+  for (const { item, hash } of hashes) {
+    const first = seen.get(hash!)
+    if (first) throw badRequest(`${ITEM_LABELS[first]} and ${ITEM_LABELS[item]} have the same photo. Each item needs its own.`)
+    seen.set(hash!, item)
+  }
+
+  return BLOWBAGETS_KEYS.map((key) => ({ item: key, url: byItem.get(key)! }))
 }
 
 /**
@@ -39,7 +153,9 @@ export async function recordInspection(
   actorId?: string | null,
 ) {
   const truck = await TruckModel.findById(truckId)
-  if (!truck) throw new Error('Truck not found')
+  if (!truck) throw notFound('Truck not found')
+
+  const photos = await checkedPhotos(truckId, input.photos)
 
   const items  = Object.fromEntries(
     BLOWBAGETS_KEYS.map((key) => [key, input.items[key] === true]),
@@ -51,6 +167,7 @@ export async function recordInspection(
     items,
     passed,
     notes:        input.notes ?? null,
+    photos,
     inspected_by: actorId ?? null,
   })
 

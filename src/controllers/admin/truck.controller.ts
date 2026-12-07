@@ -112,7 +112,23 @@ export async function recordTruckInspection(req: Request, res: Response) {
     const data = await InspectionService.recordInspection(param(req.params.id), req.body, userId)
     res.status(201).json({ status: 'success', data })
   } catch (err: any) {
-    res.status(maintenanceStatus(err.message)).json({ status: 'error', message: err.message })
+    res.status(statusOf(err, maintenanceStatus(err.message))).json({ status: 'error', message: err.message })
+  }
+}
+
+// One BLOWBAGETS item's proof photo, stamped on the server. The returned URL is
+// sent with the inspection's photos.
+export async function uploadInspectionPhoto(req: Request, res: Response) {
+  try {
+    if (!req.file) {
+      res.status(400).json({ status: 'error', message: 'No image file provided' })
+      return
+    }
+    const { userId } = getRequestMeta(req)
+    const data = await InspectionService.uploadInspectionPhoto(param(req.params.id), String(req.body?.item ?? ''), req.file, userId)
+    res.status(200).json({ status: 'success', data })
+  } catch (err: any) {
+    res.status(statusOf(err)).json({ status: 'error', message: err.message })
   }
 }
 
